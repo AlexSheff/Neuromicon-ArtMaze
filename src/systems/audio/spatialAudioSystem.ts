@@ -112,6 +112,7 @@ export class SpatialAudioSystem {
   };
 
   private pendingAutoplay = false;
+  private silencedInVoid = false;
 
   constructor() {
     // Sync HTMLAudioElement fallback volume whenever mixer state changes
@@ -142,7 +143,7 @@ export class SpatialAudioSystem {
     if (ctx && ctx.state === 'suspended') {
       void ctx.resume();
     }
-    if (!this.pausedByGame && !audioMixer.getState().muted) {
+    if (!this.pausedByGame && !audioMixer.getState().muted && !this.silencedInVoid) {
       if (!this.mp3Audio || !this.currentRoomTrackUrl) {
         this.playRoomSoundtrack(
           this.currentRoomTrackUrl || 'assets/audio/intro.mp3',
@@ -521,9 +522,10 @@ export class SpatialAudioSystem {
    * Immediately halts any playing room track and invalidates pending play() promises
    * so two tracks can never overlap.
    */
-  public stopRoomSoundtrack(): void {
+  public stopRoomSoundtrack(opts?: { silenceVoid?: boolean }): void {
     this.playbackToken += 1;
     this.inRoom = false;
+    this.silencedInVoid = Boolean(opts?.silenceVoid);
     this.currentRoomTrackUrl = '';
     this.isMp3Streaming = false;
     this.savedPauseTime = 0;
@@ -664,7 +666,7 @@ export class SpatialAudioSystem {
     }
     this.ensureAnalyser();
     this.syncElementVolume();
-    if (!this.pausedByGame && !audioMixer.getState().muted) {
+    if (!this.pausedByGame && !audioMixer.getState().muted && !this.silencedInVoid) {
       if (!this.currentRoomTrackUrl) {
         this.playRoomSoundtrack(
           'assets/audio/intro.mp3',
@@ -735,6 +737,7 @@ export class SpatialAudioSystem {
     baseHz = 108,
     displayTitle?: string
   ): void {
+    this.silencedInVoid = false;
     this.currentBaseHz = baseHz || 144;
     this.stopCorridorDrone();
     this.stopGenerativeRoomSynth();
@@ -856,7 +859,7 @@ export class SpatialAudioSystem {
     activeVoid: VoidType | null = null
   ): void {
     if (activeVoid) {
-      this.stopRoomSoundtrack();
+      this.stopRoomSoundtrack({ silenceVoid: true });
     }
   }
 

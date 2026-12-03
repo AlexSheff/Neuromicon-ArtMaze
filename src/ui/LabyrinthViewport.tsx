@@ -89,6 +89,9 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
   } | null>(null);
 
   const hoveredRef = useRef<SpatialInteractiveTarget | null>(null);
+  const executeSpatialActionRef = useRef<
+    (target: SpatialInteractiveTarget) => void
+  >(() => {});
 
   useEffect(() => {
     void webxrManager.checkSupport().then((supported) => {
@@ -420,6 +423,8 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
     }
   };
 
+  executeSpatialActionRef.current = executeSpatialAction;
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -435,6 +440,9 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
     engineRef.current = engine;
+    engine.setOnPortalProximityEnter((target) => {
+      executeSpatialActionRef.current(target);
+    });
     webxrManager.attachRenderer(engine.renderer);
     const offPause = engine.onPauseChange((p) => {
       setIsPaused(p);
@@ -533,6 +541,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
 
     return () => {
       offPause();
+      engine.setOnPortalProximityEnter(null);
       window.removeEventListener('resize', handleResize);
       input.detach();
       engine.dispose();

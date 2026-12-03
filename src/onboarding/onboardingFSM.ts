@@ -84,6 +84,15 @@ export class OnboardingFSM {
     }
   }
 
+  public notifyPortalCommitted(): void {
+    this.holdingBranch = null;
+    this.branchHoldTimer = 0;
+    this.hasMovedToRing = true;
+    this.hasInteractedPedestal = true;
+    this.revealProgress = 1;
+    this.transitionTo('COMMITTED');
+  }
+
   private transitionTo(next: OnboardingStepId): void {
     if (this.currentStep === next) return;
     this.currentStep = next;
@@ -98,7 +107,7 @@ export class OnboardingFSM {
     playerX: number,
     playerZ: number,
     headPitch: number,
-    onBranchCommitted: (branch: CorridorBranch) => void
+    _onBranchCommitted: (branch: CorridorBranch) => void
   ): OnboardingVisualState {
     const st = hubPlayerState.getState();
     if (
@@ -124,18 +133,18 @@ export class OnboardingFSM {
 
     this.elapsedInStep += dt;
 
-    // Detect proximity to the pulsing floor ring at (0, 2.2)
-    if (Math.hypot(playerX - 0, playerZ - 2.2) < 1.85) {
+    // Detect reaching the Threshold move ring at (0, 1.8) or moving forward toward the portals;
+    // since the open cosmic sanctuary has no obstructive central pedestal, reaching the ring reveals the portals cleanly.
+    if (Math.hypot(playerX - 0, playerZ - 1.8) < 2.2 || playerZ < 3.6) {
       this.hasMovedToRing = true;
+      this.hasInteractedPedestal = true;
     }
 
-    // Detect if player is standing on Ascent Dais (x < -2.4, z < -4.2) or Descent Dais (x > 2.4, z < -4.2)
-    let standingOnBranch: CorridorBranch | null = null;
-    if (playerX < -2.3 && playerZ < -3.8) {
-      standingOnBranch = 'ascend';
-    } else if (playerX > 2.3 && playerZ < -3.8) {
-      standingOnBranch = 'descend';
-    }
+    // Do NOT hijack player locomotion with invisible floor coordinate zones;
+    // entering a floating Sector portal explicitly selects the destination branch & sector.
+    const standingOnBranch: CorridorBranch | null = null;
+    this.holdingBranch = null;
+    this.branchHoldTimer = 0;
 
     // Smoothly animate atrium reveal progress
     const targetReveal =
@@ -147,33 +156,6 @@ export class OnboardingFSM {
         : 1.0;
     this.revealProgress +=
       (targetReveal - this.revealProgress) * Math.min(1, dt * 1.8);
-
-    // 3-Second Reversible Platform Hold during REVEAL / CHOOSE (§2.2 Beat 70–90 s)
-    if (
-      (this.currentStep === 'REVEAL' || this.currentStep === 'CHOOSE') &&
-      standingOnBranch
-    ) {
-      if (this.holdingBranch !== standingOnBranch) {
-        this.holdingBranch = standingOnBranch;
-        this.branchHoldTimer = 0;
-        spatialAudioSystem.triggerChime(
-          standingOnBranch === 'ascend' ? 440 : 293.66
-        );
-        eventBus.emit('audio:caption', { textId: 'caption.lift_hold' });
-      }
-      this.branchHoldTimer += dt;
-      if (this.branchHoldTimer >= 3.0) {
-        const chosen = standingOnBranch;
-        this.holdingBranch = null;
-        this.branchHoldTimer = 0;
-        this.transitionTo('COMMITTED');
-        onBranchCommitted(chosen);
-      }
-    } else {
-      // Reversible by stepping off (§2.2)
-      this.holdingBranch = null;
-      this.branchHoldTimer = Math.max(0, this.branchHoldTimer - dt * 2.5);
-    }
 
     // Evaluate state handler transition
     const signals: OnboardingFrameSignals = {

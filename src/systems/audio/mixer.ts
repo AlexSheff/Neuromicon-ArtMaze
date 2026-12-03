@@ -20,7 +20,7 @@ export interface GainRampRecord {
 export const DEFAULT_AUDIO_VOLUME_STATE: AudioVolumeState = {
   master: 0.7,
   music: 0.8,
-  ambient: 0.0,
+  ambient: 0.8,
   sfx: 0.8,
   voice: 0.8,
   muted: false,
@@ -263,7 +263,7 @@ export class AudioMixer {
         ? 0
         : sliderToPerceptualGain(this.state.master);
     const musicTarget = sliderToPerceptualGain(this.state.music);
-    const ambientTarget = 0; // Pure music mode: zero ambient drone or hum
+    const ambientTarget = sliderToPerceptualGain(this.state.ambient);
     const sfxTarget = sliderToPerceptualGain(this.state.sfx);
     const voiceTarget = sliderToPerceptualGain(this.state.voice);
 

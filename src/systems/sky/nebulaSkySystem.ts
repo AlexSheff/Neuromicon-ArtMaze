@@ -178,6 +178,14 @@ export class NebulaSkySystem {
   private getSharedStarfieldTexture(): THREE.Texture {
     if (this.sharedStarfieldTex) return this.sharedStarfieldTex;
 
+    if (typeof document === 'undefined') {
+      const dummy = new THREE.DataTexture(new Uint8Array(16 * 16 * 4), 16, 16);
+      dummy.userData = { cachedSignage: true, sharedSkyAsset: true };
+      dummy.needsUpdate = true;
+      this.sharedStarfieldTex = dummy;
+      return dummy;
+    }
+
     const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL || '/').replace(/\/$/, '');
     const candidateUrls = [
       '/assets/space/starfield_2020.jpg',
@@ -238,28 +246,27 @@ export class NebulaSkySystem {
       return dummy;
     }
 
+    // 4:3 aspect matches the 74 deg x 54 deg curved celestial cap without stretching
+    const capW = 1280;
+    const capH = 960;
     const canvas = document.createElement('canvas');
-    const size = 1024;
-    canvas.width = size;
-    canvas.height = size;
+    canvas.width = capW;
+    canvas.height = capH;
     const ctx = canvas.getContext('2d')!;
 
-    // Initial soft celestial nebula glow on canvas while texture loads (zero harsh black/box edges)
-    const initGrad = ctx.createRadialGradient(
-      size * 0.5,
-      size * 0.5,
-      12,
-      size * 0.5,
-      size * 0.5,
-      size * 0.46
-    );
+    // Subtle soft ambient nebula veil while image streams (strictly radial, zero corners)
+    ctx.save();
+    ctx.translate(capW * 0.5, capH * 0.5);
+    ctx.scale(1, capH / capW);
+    const initGrad = ctx.createRadialGradient(0, 0, 14, 0, 0, capW * 0.44);
     const p0 = nebula.palette?.[0] ?? '#e5c158';
     const p1 = nebula.palette?.[1] ?? '#9d4edd';
-    initGrad.addColorStop(0, `${p0}55`);
-    initGrad.addColorStop(0.5, `${p1}28`);
+    initGrad.addColorStop(0, `${p0}44`);
+    initGrad.addColorStop(0.5, `${p1}22`);
     initGrad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = initGrad;
-    ctx.fillRect(0, 0, size, size);
+    ctx.fillRect(-capW * 0.5, -capW * 0.5, capW, capW);
+    ctx.restore();
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -290,34 +297,56 @@ export class NebulaSkySystem {
     img.crossOrigin = 'anonymous';
 
     const renderImageWithFeather = () => {
-      ctx.clearRect(0, 0, size, size);
+      ctx.clearRect(0, 0, capW, capH);
+
+      // Aspect-preserving center crop (cover) so astronomical formations never squish
+      const imgW = img.naturalWidth || img.width || capW;
+      const imgH = img.naturalHeight || img.height || capH;
+      const targetAspect = capW / capH;
+      const imgAspect = imgW / Math.max(1, imgH);
+      let sx = 0;
+      let sy = 0;
+      let sw = imgW;
+      let sh = imgH;
+      if (imgAspect > targetAspect) {
+        sw = imgH * targetAspect;
+        sx = (imgW - sw) * 0.5;
+      } else if (imgAspect < targetAspect) {
+        sh = imgW / targetAspect;
+        sy = (imgH - sh) * 0.5;
+      }
+
       ctx.save();
       if (mirrorX) {
-        ctx.translate(size, 0);
+        ctx.translate(capW, 0);
         ctx.scale(-1, 1);
       }
-      ctx.drawImage(img, 0, 0, size, size);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, capW, capH);
       ctx.restore();
 
-      // Organic radial feathering: outer 25% fades seamlessly to 0 alpha.
-      // This completely eliminates square borders in the celestial sky!
+      // Smooth cosine-shaped elliptical feather mask fading to strict 0 alpha inside boundary
+      ctx.save();
       ctx.globalCompositeOperation = 'destination-in';
+      ctx.translate(capW * 0.5, capH * 0.5);
+      ctx.scale(1, capH / capW);
+      const radius = capW * 0.475;
       const featherGrad = ctx.createRadialGradient(
-        size * 0.5,
-        size * 0.5,
-        size * 0.22,
-        size * 0.5,
-        size * 0.5,
-        size * 0.48
+        0,
+        0,
+        capW * 0.14,
+        0,
+        0,
+        radius
       );
-      featherGrad.addColorStop(0, 'rgba(0, 0, 0, 1.0)');
-      featherGrad.addColorStop(0.65, 'rgba(0, 0, 0, 0.95)');
-      featherGrad.addColorStop(0.82, 'rgba(0, 0, 0, 0.5)');
-      featherGrad.addColorStop(0.95, 'rgba(0, 0, 0, 0.1)');
+      featherGrad.addColorStop(0.0, 'rgba(0, 0, 0, 1.0)');
+      featherGrad.addColorStop(0.45, 'rgba(0, 0, 0, 0.95)');
+      featherGrad.addColorStop(0.68, 'rgba(0, 0, 0, 0.68)');
+      featherGrad.addColorStop(0.84, 'rgba(0, 0, 0, 0.28)');
+      featherGrad.addColorStop(0.95, 'rgba(0, 0, 0, 0.06)');
       featherGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
       ctx.fillStyle = featherGrad;
-      ctx.fillRect(0, 0, size, size);
-      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillRect(-capW * 0.5, -capW * 0.5, capW, capW);
+      ctx.restore();
 
       tex.needsUpdate = true;
     };
@@ -519,7 +548,7 @@ export class NebulaSkySystem {
     skyDrawCalls += 1;
 
     // =========================================================================
-    // LAYER L1: Real Nebula on a Curved Cap (72° x 54° FOV, never stretched 360°! TZ.md §3.1)
+    // LAYER L1: Real Nebula on a Curved Cap (74° x 54° FOV, never stretched 360°! TZ.md §2)
     // =========================================================================
     const cacheKey = `${nebula.id}:${resolved.mapping.mirrorX ? 'M' : 'N'}`;
     let nebTex = this.preloadedNebulaTextures.get(cacheKey);
@@ -532,9 +561,9 @@ export class NebulaSkySystem {
       );
     }
 
-    // Curved spherical cap spanning 110 deg azimuth x 82 deg elevation at radius 64m
-    const phiLength = THREE.MathUtils.degToRad(110);
-    const thetaLength = THREE.MathUtils.degToRad(82);
+    // Curved spherical cap spanning 74 deg azimuth x 54 deg elevation at radius 64m
+    const phiLength = THREE.MathUtils.degToRad(74);
+    const thetaLength = THREE.MathUtils.degToRad(54);
     const capGeo = new THREE.SphereGeometry(
       64,
       36,
@@ -769,18 +798,15 @@ export class NebulaSkySystem {
       this.activeNebulaMesh.scale.setScalar(1.0);
     }
 
-    // Majestic, tranquil celestial drift (strictly Y-axis yaw <= 0.05 deg/s, zero X/Z pitch wobble, TZ.md §3.1 & §6.2)
-    if (!opts.reducedMotion) {
+    // Vection guard: subtle Y-axis yaw drift (<= 0.2 deg/s = 0.00349 rad/s), strictly OFF in Reduced Motion & Seated mode (TZ.md §2)
+    if (!opts.reducedMotion && !opts.seated) {
       if (this.activeStarSphere) {
-        this.activeStarSphere.rotation.y += dt * 0.0025;
+        this.activeStarSphere.rotation.y += dt * 0.0018;
         this.activeStarSphere.rotation.x = 0;
       }
       if (this.activeNebulaMesh) {
-        this.activeNebulaMesh.rotation.y += dt * 0.002;
+        this.activeNebulaMesh.rotation.y += dt * 0.0015;
         this.activeNebulaMesh.rotation.z = 0;
-      }
-      if (this.activeSkyGroup) {
-        this.activeSkyGroup.rotation.y += dt * 0.001;
       }
       if (this.activeDustPoints) {
         const geo = this.activeDustPoints.geometry;

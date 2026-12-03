@@ -98,6 +98,26 @@ export function resolveRoomNebulaMapping(roomId: string): {
   const nebulae = (nebulaeData.nebulae as unknown as NebulaRegistryEntry[]) ?? [];
   const roomNebs =
     (roomNebulaeData.mappings as unknown as Record<string, RoomNebulaMapping>) ?? {};
+  const specialNebs =
+    (roomNebulaeData.specialSceneMappings as Record<string, string>) ?? {};
+
+  // 0. Special scene mappings from content/space/room-nebulae.json (THRESHOLD, SECTOR_ROOM_1..3, VOID_FALLBACK)
+  const normalizedKey =
+    roomId === 'THRESHOLD_HALL' || roomId === 'threshold' ? 'THRESHOLD' : roomId;
+  if (specialNebs[normalizedKey]) {
+    const found = nebulae.find((n) => n.id === specialNebs[normalizedKey]);
+    if (found) {
+      return {
+        nebula: found,
+        mapping: {
+          nebulaId: found.id,
+          rotation: normalizedKey === 'VOID_FALLBACK' ? [0, 0, 0] : [0.22, 0.0, 0.0],
+          intensity: normalizedKey === 'VOID_FALLBACK' ? 0.65 : 1.0,
+          variant: 'unique',
+        },
+      };
+    }
+  }
 
   // 1. Direct explicit mapping from pre-computed room-nebulae.json
   if (roomNebs[roomId]) {
@@ -109,19 +129,6 @@ export function resolveRoomNebulaMapping(roomId: string): {
   }
 
   // 2. Hub scenes & special fallbacks
-  if (roomId === 'THRESHOLD_HALL' || roomId === 'threshold') {
-    const found = nebulae.find((n) => n.id === 'NEB_0001') ?? nebulae[0];
-    return {
-      nebula: found,
-      mapping: {
-        nebulaId: found.id,
-        rotation: [-0.08, 0.42, 0],
-        intensity: 0.95,
-        variant: 'unique',
-      },
-    };
-  }
-
   if (roomId === 'CORRIDOR_ASCENT' || roomId === 'CORRIDOR_DESCENT') {
     const isAscent = roomId.includes('ASCENT');
     const nebId = isAscent ? 'NEB_0009' : 'NEB_0012';
@@ -132,19 +139,6 @@ export function resolveRoomNebulaMapping(roomId: string): {
         nebulaId: found.id,
         rotation: isAscent ? [-0.12, 0.65, 0] : [-0.04, -0.78, 0],
         intensity: 0.85,
-        variant: 'unique',
-      },
-    };
-  }
-
-  if (roomId === 'VOID_FALLBACK') {
-    const found = nebulae.find((n) => n.id === 'NEB_0025') ?? nebulae[0];
-    return {
-      nebula: found,
-      mapping: {
-        nebulaId: found.id,
-        rotation: [0, 0, 0],
-        intensity: 0.65,
         variant: 'unique',
       },
     };

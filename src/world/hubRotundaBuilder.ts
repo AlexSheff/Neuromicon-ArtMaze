@@ -16,6 +16,7 @@ import { GpuParticleSystem } from '../systems/particles/gpuParticleSystem';
 
 export interface PortalNodeUserData {
   id: string;
+  targetId?: string;
   roomId: string;
   symbol: string;
   title: string;
@@ -25,16 +26,80 @@ export interface PortalNodeUserData {
   visited: boolean;
   phaseSeed: number;
   baseRadius: number;
+  baseY: number;
   irisScale: number;
   targetIrisScale: number;
   gazeIntensity: number;
   hovered: boolean;
 }
 
+let sharedPortalCoronaTex: THREE.Texture | null = null;
+
+/**
+ * Shared radial feathered gravitational corona texture (cached) so portal inner aura
+ * has smooth organic glow without hard RingGeometry band edges.
+ */
+function getSharedPortalCoronaTexture(): THREE.Texture {
+  if (sharedPortalCoronaTex) return sharedPortalCoronaTex;
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    tex.needsUpdate = true;
+    tex.userData = { cachedSignage: true };
+    sharedPortalCoronaTex = tex;
+    return tex;
+  }
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(
+    size * 0.5,
+    size * 0.5,
+    size * 0.12,
+    size * 0.5,
+    size * 0.5,
+    size * 0.49
+  );
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.25)');
+  grad.addColorStop(0.75, 'rgba(255, 255, 255, 0.78)');
+  grad.addColorStop(0.9, 'rgba(255, 255, 255, 0.28)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.userData = { cachedSignage: true };
+  sharedPortalCoronaTex = tex;
+  return tex;
+}
+
+export function clearPortalCoronaTextureCache(): void {
+  if (sharedPortalCoronaTex) {
+    if (sharedPortalCoronaTex.userData) {
+      sharedPortalCoronaTex.userData.cachedSignage = false;
+    }
+    sharedPortalCoronaTex.dispose();
+    sharedPortalCoronaTex = null;
+  }
+}
+
 /**
  * Procedural circular floor texture with concentric glowing circuit rings and radial rays.
  */
-function createRotundaCosmicFloorTexture(accentHex: string, rimHex: string): THREE.CanvasTexture {
+function createRotundaCosmicFloorTexture(
+  accentHex: string,
+  rimHex: string
+): THREE.CanvasTexture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
+    tex.needsUpdate = true;
+    return tex as unknown as THREE.CanvasTexture;
+  }
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 1024;
@@ -46,7 +111,6 @@ function createRotundaCosmicFloorTexture(accentHex: string, rimHex: string): THR
   const cx = 512;
   const cy = 512;
 
-  // Concentric orbital guidance lines
   const rings = [96, 180, 280, 360, 440, 490];
   ctx.lineWidth = 2.5;
   rings.forEach((r, idx) => {
@@ -57,7 +121,6 @@ function createRotundaCosmicFloorTexture(accentHex: string, rimHex: string): THR
     ctx.stroke();
   });
 
-  // 25 Radial guidance rays leading outward towards the 25 portal nodes
   const totalRays = 25;
   ctx.lineWidth = 1.8;
   ctx.strokeStyle = accentHex;
@@ -70,7 +133,6 @@ function createRotundaCosmicFloorTexture(accentHex: string, rimHex: string): THR
     ctx.stroke();
   }
 
-  // Central sacred circle
   ctx.globalAlpha = 0.65;
   ctx.strokeStyle = accentHex;
   ctx.lineWidth = 4;
@@ -82,119 +144,217 @@ function createRotundaCosmicFloorTexture(accentHex: string, rimHex: string): THR
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.generateMipmaps = true;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 /**
- * Creates a swirling dimensional event-horizon aperture texture (256x256)
- * with cosmic depth, nebula filaments, and zero concentric bullseye target rings.
+ * Creates a deep, organic nebula event-horizon aperture texture (512x512):
+ * Velvety deep-space center, soft translucent nebula cloud wisps (zero thick spiral lines),
+ * suspended starlight specks, and smooth radial alpha fade to the rim.
  */
 function createPortalEventHorizonTexture(
   accentHex: string,
   plasmaHex: string,
-  visited: boolean
+  visited: boolean,
+  isPlanned = false
 ): THREE.CanvasTexture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
+    tex.needsUpdate = true;
+    return tex as unknown as THREE.CanvasTexture;
+  }
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 512, 512);
 
-  // Deep spatial void base
-  ctx.fillStyle = '#03060f';
-  ctx.fillRect(0, 0, 256, 256);
+  const cx = 256;
+  const cy = 256;
+  const coreColor = isPlanned ? '#5d6b8a' : visited ? '#5cd4a6' : accentHex;
+  const outerColor = isPlanned ? '#2f384d' : visited ? '#1c6d58' : plasmaHex;
 
-  // Swirling non-Euclidean event horizon (soft, cosmic, NO concentric bullseye rings!)
-  const centerGrad = ctx.createRadialGradient(128, 128, 8, 128, 128, 122);
-  const coreColor = visited ? '#12402d' : accentHex;
-  const rimColor = visited ? '#0d2b1f' : plasmaHex;
-  centerGrad.addColorStop(0, '#ffffffea');
-  centerGrad.addColorStop(0.2, coreColor);
-  centerGrad.addColorStop(0.55, rimColor);
-  centerGrad.addColorStop(0.85, '#070c1c');
-  centerGrad.addColorStop(1.0, '#020409');
-  ctx.fillStyle = centerGrad;
+  // Velvety radial void + atmospheric cosmic rim glow
+  const depthGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, 246);
+  depthGrad.addColorStop(0.0, 'rgba(3, 5, 14, 0.96)');
+  depthGrad.addColorStop(0.28, 'rgba(6, 11, 28, 0.9)');
+  depthGrad.addColorStop(0.55, `${outerColor}aa`);
+  depthGrad.addColorStop(0.76, `${coreColor}88`);
+  depthGrad.addColorStop(0.9, `${outerColor}2e`);
+  depthGrad.addColorStop(1.0, 'rgba(2, 4, 10, 0.0)');
+  ctx.fillStyle = depthGrad;
   ctx.beginPath();
-  ctx.arc(128, 128, 124, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 246, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle curved cosmic spiral filaments (galaxy vortex, NOT concentric target rings)
-  ctx.lineWidth = 2.2;
-  for (let arm = 0; arm < 3; arm++) {
-    const baseAngle = (arm * Math.PI * 2) / 3;
-    ctx.strokeStyle = `${coreColor}66`;
+  // Organic soft translucent nebula gas puffs swirling softly around the aperture
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let p = 0; p < 14; p++) {
+    const ang = p * 0.4488 + (p % 2) * 0.2;
+    const dist = 62 + ((p * 29) % 108);
+    const px = cx + Math.cos(ang) * dist;
+    const py = cy + Math.sin(ang) * dist;
+    const puffR = 46 + (p % 4) * 16;
+    const col = p % 2 === 0 ? coreColor : outerColor;
+    const puffGrad = ctx.createRadialGradient(px, py, 2, px, py, puffR);
+    puffGrad.addColorStop(0.0, `${col}2c`);
+    puffGrad.addColorStop(0.55, `${col}12`);
+    puffGrad.addColorStop(1.0, 'rgba(0,0,0,0)');
+    ctx.fillStyle = puffGrad;
     ctx.beginPath();
-    for (let t = 0; t <= 1; t += 0.04) {
-      const r = 14 + t * 102;
-      const a = baseAngle + t * 2.5;
-      const x = 128 + Math.cos(a) * r;
-      const y = 128 + Math.sin(a) * r;
-      if (t === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
+    ctx.arc(px, py, puffR, 0, Math.PI * 2);
+    ctx.fill();
   }
+  ctx.restore();
+
+  // Delicate suspended starlight motes inside the portal vista
+  for (let s = 0; s < 64; s++) {
+    const angle = s * 2.3999632;
+    const normR = Math.sqrt((s + 1) / 64);
+    const r = 24 + normR * 188;
+    const sx = cx + Math.cos(angle) * r;
+    const sy = cy + Math.sin(angle) * r;
+    const rad = s % 7 === 0 ? 2.0 : 1.1;
+    ctx.fillStyle =
+      s % 4 === 0
+        ? 'rgba(255, 255, 255, 0.85)'
+        : `${coreColor}${s % 2 === 0 ? 'b0' : '66'}`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Smooth destination-in feather so no pixel exceeds the circular horizon edge
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-in';
+  const mask = ctx.createRadialGradient(cx, cy, 130, cx, cy, 246);
+  mask.addColorStop(0.0, 'rgba(0,0,0,1)');
+  mask.addColorStop(0.75, 'rgba(0,0,0,0.7)');
+  mask.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = mask;
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 /**
- * Creates a sleek curved pill-shaped sci-fi gateway telemetry badge (512x140)
- * with zero sharp square corners or box borders.
+ * Creates a weightless, unboxed astral title crest (512x160) with soft dark radial mist
+ * fading smoothly to alpha = 0 — zero rectangular borders, zero box corners, zero technical jargon.
  */
-function createSciFiNodeInterfaceTexture(
+function createAstralPortalCrestTexture(
+  title: string,
+  dimension: string,
   symbol: string,
-  numStr: string,
   accentHex: string,
-  visited: boolean
+  visited: boolean,
+  isPlanned = false
 ): THREE.CanvasTexture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
+    tex.needsUpdate = true;
+    return tex as unknown as THREE.CanvasTexture;
+  }
   const canvas = document.createElement('canvas');
   canvas.width = 512;
-  canvas.height = 140;
+  canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 512, 160);
 
-  ctx.clearRect(0, 0, 512, 140);
+  const glowColor = isPlanned ? '#7c8aa6' : visited ? '#7be3b5' : accentHex;
 
-  const statusColor = visited ? '#66cc99' : accentHex;
-  ctx.fillStyle = 'rgba(6, 10, 20, 0.92)';
-  ctx.strokeStyle = statusColor;
-  ctx.lineWidth = 3.5;
-
-  // Elegant rounded pill container with zero box/square corners
+  // Soft feathered radial dark mist for effortless VR readability without any rectangular frame
+  ctx.save();
+  ctx.translate(256, 84);
+  ctx.scale(1.0, 0.36);
+  const mist = ctx.createRadialGradient(0, 0, 28, 0, 0, 236);
+  mist.addColorStop(0.0, 'rgba(4, 7, 16, 0.88)');
+  mist.addColorStop(0.58, 'rgba(4, 7, 16, 0.56)');
+  mist.addColorStop(0.86, 'rgba(4, 7, 16, 0.14)');
+  mist.addColorStop(1.0, 'rgba(4, 7, 16, 0.0)');
+  ctx.fillStyle = mist;
   ctx.beginPath();
-  ctx.roundRect(24, 12, 464, 116, 58);
+  ctx.arc(0, 0, 236, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+
+  // Subtle curved celestial hairline arc crowning the title
+  ctx.strokeStyle = `${glowColor}88`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(256, 178, 172, Math.PI * 1.24, Math.PI * 1.76);
   ctx.stroke();
 
-  // Title: GATEWAY [num] // [symbol]
-  const glyph = symbol.split('·')[1] ?? symbol;
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 32px "Cinzel", Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`GATEWAY ${numStr} // ${glyph}`, 256, 50);
+  const drawHaloText = (
+    text: string,
+    x: number,
+    y: number,
+    font: string,
+    fill: string,
+    maxWidth: number
+  ) => {
+    ctx.save();
+    ctx.font = font;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(2, 4, 10, 0.92)';
+    ctx.lineWidth = 6;
+    ctx.strokeText(text, x, y, maxWidth);
+    ctx.fillStyle = fill;
+    ctx.fillText(text, x, y, maxWidth);
+    ctx.restore();
+  };
 
-  // Status: [LINK READY / ACTIVE]
-  ctx.fillStyle = statusColor;
-  ctx.font = '600 20px system-ui, -apple-system, sans-serif';
-  ctx.fillText(
-    visited ? '● LINK ACTIVE · VISITED' : '▷ CONNECT // READY',
+  // Poetic title
+  const cleanTitle = title.trim().slice(0, 34);
+  const titleFontSize = cleanTitle.length > 22 ? 27 : 31;
+  drawHaloText(
+    cleanTitle,
     256,
-    92
+    66,
+    `700 ${titleFontSize}px "Cinzel", Georgia, serif`,
+    '#f8f5ee',
+    456
+  );
+
+  // Quiet astral sub-line: glyph + dimension or visited star marker (zero tech telemetry!)
+  const cleanSym = (symbol || '◈').trim().slice(0, 8);
+  const cleanDim = (dimension || '').trim().slice(0, 32);
+  const statusMark = visited ? ' ✦' : '';
+  const subLabel = cleanDim
+    ? `${cleanSym} · ${cleanDim}${statusMark}`
+    : `${cleanSym}${statusMark}`;
+
+  drawHaloText(
+    subLabel,
+    256,
+    108,
+    '600 18px system-ui, -apple-system, sans-serif',
+    glowColor,
+    430
   );
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 /**
- * Builds a Sci-Fi Gateway Connection Node (TZ v2 §4.2):
- * - Architectural titanium-obsidian stargate ring with clean clearance.
- * - Twin vertical pylon conduit housings anchoring the node (zero inward-pointing target pins!).
- * - Deep cosmic event-horizon vortex with spiral nebula depth (zero concentric target bullseye rings).
- * - Elegant curved pill telemetry badge matching the ring apex (zero square box borders).
+ * Builds a Weightless Orbital Portal (5 draw calls total, zero hanging legs or spiky cusps):
+ * 1) Sculpted dark obsidian-gold primary aperture ring (`portal_torus_frame`)
+ * 2) Slender tilted gyroscopic orbital filament (`portal_stargate_ring`) explaining suspension
+ * 3) Recessed organic nebula event-horizon aperture (`portal_window_aperture`)
+ * 4) Feathered additive corona halo (`portal_horizon_core`, reacts to gaze & music)
+ * 5) Unboxed feathered astral title crest (`portal_glyph_badge`)
  */
 export function buildRoundPortalNode(opts: {
   x: number;
@@ -206,99 +366,126 @@ export function buildRoundPortalNode(opts: {
   accentHex: string;
   plasmaHex: string;
   phaseSeed: number;
+  targetId?: string;
 }): THREE.Group {
-  const { x, y, z, rotY, node, visited, accentHex, plasmaHex, phaseSeed } = opts;
+  const {
+    x,
+    y,
+    z,
+    rotY,
+    node,
+    visited,
+    accentHex,
+    plasmaHex,
+    phaseSeed,
+    targetId,
+  } = opts;
 
   const group = new THREE.Group();
   group.name = `round_portal_${node.id}`;
   group.position.set(x, y, z);
   group.rotation.y = rotY;
 
-  const outerRadius = 1.15;
-  const tubeRadius = 0.085;
-  const statusColor = visited ? '#66cc99' : accentHex;
+  const outerRadius = 1.18;
+  const tubeRadius = 0.052;
+  const isPlanned = node.status === 'planned';
+  const statusColor = isPlanned ? '#6d7a94' : visited ? '#66d4a3' : accentHex;
 
-  // 1. Sleek Structural Titanium Gateway Ring (No target crosshairs or concentric inner rings!)
-  const frameGeo = new THREE.TorusGeometry(outerRadius, tubeRadius, 20, 64);
+  // 1. Sculpted Dark-Gold Aperture Ring (1 draw call, smooth silhouette without spiky protrusions)
+  const mainTorusGeo = new THREE.TorusGeometry(outerRadius, tubeRadius, 20, 64);
   const frameMat = new THREE.MeshStandardMaterial({
-    color: visited ? '#152b22' : '#0a0e1a',
+    color: visited ? '#132822' : '#0d1322',
     roughness: 0.22,
-    metalness: 0.88,
-    emissive: visited ? '#0b2618' : '#070c18',
-    emissiveIntensity: 0.4,
+    metalness: 0.9,
+    emissive: statusColor,
+    emissiveIntensity: isPlanned ? 0.1 : 0.24,
   });
-  const frameMesh = new THREE.Mesh(frameGeo, frameMat);
+  const frameMesh = new THREE.Mesh(mainTorusGeo, frameMat);
   frameMesh.name = 'portal_torus_frame';
   group.add(frameMesh);
 
-  // 2. Architectural Gateway Docking Pylons (Flanking columns anchoring the stargate to space/floor)
-  const pylonGeo = new THREE.CylinderGeometry(0.065, 0.085, outerRadius * 1.3, 16);
-  const pylonMat = new THREE.MeshStandardMaterial({
-    color: '#121828',
-    roughness: 0.28,
-    metalness: 0.84,
-  });
-  const pylonBeaconMat = new THREE.MeshStandardMaterial({
+  // 2. Outer Tilted Gyroscopic Orbital Filament (grounds weightless spatial suspension)
+  const gimbalGeo = new THREE.TorusGeometry(outerRadius * 1.13, 0.016, 12, 64);
+  const gimbalMat = new THREE.MeshStandardMaterial({
     color: statusColor,
-    roughness: 0.1,
-    metalness: 0.5,
+    roughness: 0.18,
+    metalness: 0.92,
     emissive: statusColor,
-    emissiveIntensity: 0.85,
+    emissiveIntensity: isPlanned ? 0.18 : 0.54,
   });
+  const gimbalRing = new THREE.Mesh(gimbalGeo, gimbalMat);
+  gimbalRing.name = 'portal_stargate_ring';
+  gimbalRing.rotation.set(0.22, 0.16, phaseSeed * 0.5);
+  gimbalRing.userData = {
+    phaseSeed,
+    speed: (phaseSeed % 2 === 0 ? 1 : -1) * 0.26,
+  };
+  group.add(gimbalRing);
 
-  [-outerRadius * 0.98, outerRadius * 0.98].forEach((sideX, pIdx) => {
-    const pylon = new THREE.Mesh(pylonGeo, pylonMat);
-    pylon.name = `portal_pylon_${pIdx}`;
-    pylon.position.set(sideX, -outerRadius * 0.45, 0);
-    group.add(pylon);
-
-    // Glowing status conduit stripe
-    const pylonCap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.085, 16, 16),
-      pylonBeaconMat
-    );
-    pylonCap.position.set(sideX, -outerRadius * 0.45 + outerRadius * 0.65, 0.02);
-    group.add(pylonCap);
-  });
-
-  // 3. Dimensional Event-Horizon Vortex Window (Deep swirling nebula rift — ZERO bullseye rings!)
-  const windowRadius = outerRadius - 0.06;
-  const windowGeo = new THREE.CircleGeometry(windowRadius, 48);
-  const windowTex = createPortalEventHorizonTexture(accentHex, plasmaHex, visited);
+  // 3. Recessed Organic Nebula Event-Horizon Window (feathered aperture, zero hard rim)
+  const windowRadius = outerRadius - 0.015;
+  const windowGeo = new THREE.CircleGeometry(windowRadius, 56);
+  const windowTex = createPortalEventHorizonTexture(
+    accentHex,
+    plasmaHex,
+    visited,
+    isPlanned
+  );
   const windowMat = new THREE.MeshBasicMaterial({
     map: windowTex,
     transparent: true,
-    opacity: 0.92,
-    side: THREE.FrontSide,
+    opacity: isPlanned ? 0.58 : 0.94,
+    side: THREE.DoubleSide,
+    depthWrite: false,
   });
   const windowMesh = new THREE.Mesh(windowGeo, windowMat);
   windowMesh.name = 'portal_window_aperture';
-  windowMesh.position.z = -0.02;
+  windowMesh.position.z = -0.03;
+  windowMesh.userData = { phaseSeed };
   group.add(windowMesh);
 
-  // 4. Sleek Sci-Fi Curved Pill Telemetry Badge above portal apex (zero square box borders)
-  const numMatch = node.id.match(/\d+/);
-  const numStr = numMatch ? numMatch[0] : '01';
-  const nodePlateTex = createSciFiNodeInterfaceTexture(
-    node.symbol,
-    numStr,
-    accentHex,
-    visited
-  );
-  const plateGeo = new THREE.PlaneGeometry(1.6, 0.44);
-  const plateMat = new THREE.MeshBasicMaterial({
-    map: nodePlateTex,
+  // 4. Feathered Gravitational Lensing Corona Halo (soft radial gradient texture, zero RingGeometry band edges)
+  const horizonCoreGeo = new THREE.CircleGeometry(windowRadius * 0.98, 48);
+  const horizonCoreMat = new THREE.MeshBasicMaterial({
+    color: statusColor,
+    map: getSharedPortalCoronaTexture(),
     transparent: true,
-    opacity: 0.95,
-    side: THREE.FrontSide,
+    opacity: isPlanned ? 0.1 : 0.22,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const horizonCore = new THREE.Mesh(horizonCoreGeo, horizonCoreMat);
+  horizonCore.name = 'portal_horizon_core';
+  horizonCore.position.z = 0.015;
+  horizonCore.userData = { phaseSeed, baseOpacity: isPlanned ? 0.1 : 0.22 };
+  group.add(horizonCore);
+
+  // 6. Weightless Feathered Astral Title Crest (NO rectangular card or tech pill!)
+  const crestTex = createAstralPortalCrestTexture(
+    node.title || node.id,
+    node.dimension || '',
+    node.symbol || '◈',
+    accentHex,
+    visited,
+    isPlanned
+  );
+  const plateGeo = new THREE.PlaneGeometry(2.05, 0.64);
+  const plateMat = new THREE.MeshBasicMaterial({
+    map: crestTex,
+    transparent: true,
+    opacity: 0.96,
+    side: THREE.DoubleSide,
+    depthWrite: false,
   });
   const plateMesh = new THREE.Mesh(plateGeo, plateMat);
   plateMesh.name = 'portal_glyph_badge';
-  plateMesh.position.set(0, outerRadius + 0.38, 0.05);
+  plateMesh.position.set(0, outerRadius + 0.48, 0.04);
   group.add(plateMesh);
 
   group.userData = {
     id: `HUB_PORTAL_${node.id}`,
+    targetId: targetId ?? `CORRIDOR_DOOR_${node.id}`,
     roomId: node.id,
     symbol: node.symbol,
     title: node.title,
@@ -308,6 +495,7 @@ export function buildRoundPortalNode(opts: {
     visited,
     phaseSeed,
     baseRadius: outerRadius,
+    baseY: y,
     irisScale: 1.0,
     targetIrisScale: 1.0,
     gazeIntensity: 0.0,
@@ -318,12 +506,7 @@ export function buildRoundPortalNode(opts: {
 }
 
 /**
- * Builds the complete Curvilinear Hub Rotunda Dome + 25 Round Portal Nodes (TZ v2 §4):
- * - Circular basalt floor with concentric glowing rings and 25 radial rays.
- * - Smooth cylindrical/dome walls (minimum 96 radial segments, zero straight corners).
- * - Central slowly breathing orientation beacon (luminous ring cluster & sphere).
- * - 25 Round Portal Nodes positioned around the circular shell.
- * - Open zenith framing the astronomical nebula sky.
+ * Builds the complete Curvilinear Hub Rotunda Dome + 25 Round Portal Nodes (TZ v2 §4).
  */
 export function buildHubRotunda(opts: {
   root: THREE.Group;
@@ -331,10 +514,15 @@ export function buildHubRotunda(opts: {
   state: HubPlayerState;
   registerTarget: (mesh: THREE.Object3D, target: SpatialInteractiveTarget) => void;
   walkableMeshes: THREE.Object3D[];
-}): { update: (dt: number, timeSec: number, playerPose: { x: number; y: number; z: number }) => void } {
+}): {
+  update: (
+    dt: number,
+    timeSec: number,
+    playerPose: { x: number; y: number; z: number }
+  ) => void;
+} {
   const { root, scene, state, registerTarget, walkableMeshes } = opts;
 
-  // Mount Sky: NEB_0001 (Carina Nebula Cosmic Cliffs)
   const skyRig = nebulaSkySystem.mountRoomSkyAndLighting('HUB_ROTUNDA', root, scene, {
     nebulaId: 'NEB_0001',
     intensity: 1.15,
@@ -351,9 +539,13 @@ export function buildHubRotunda(opts: {
   const rotundaRadius = 15.2;
   const rotundaHeight = 9.8;
 
-  // 1. Walkable Circular Dark Basalt Floor (y = 0, 96 segments for silky smooth curvature)
   const floorTex = createRotundaCosmicFloorTexture(accentHex, rimHex);
-  const floorGeo = new THREE.CylinderGeometry(rotundaRadius, rotundaRadius * 1.02, 0.4, 96);
+  const floorGeo = new THREE.CylinderGeometry(
+    rotundaRadius,
+    rotundaRadius * 1.02,
+    0.4,
+    96
+  );
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
     color: '#080c16',
@@ -365,7 +557,6 @@ export function buildHubRotunda(opts: {
   root.add(floorMesh);
   walkableMeshes.push(floorMesh);
 
-  // Inlaid Golden Halo Starting Ring marking player spawn
   const spawnHaloGeo = new THREE.RingGeometry(0.75, 0.92, 48);
   const spawnHaloMat = new THREE.MeshStandardMaterial({
     color: '#e5c158',
@@ -381,8 +572,14 @@ export function buildHubRotunda(opts: {
   spawnHalo.position.set(0, 0.02, 0);
   root.add(spawnHalo);
 
-  // 2. Smooth Circular Dome Rotunda Wall (96 segments, zero corners, Curvature Law §5)
-  const wallGeo = new THREE.CylinderGeometry(rotundaRadius, rotundaRadius, rotundaHeight, 96, 1, true);
+  const wallGeo = new THREE.CylinderGeometry(
+    rotundaRadius,
+    rotundaRadius,
+    rotundaHeight,
+    96,
+    1,
+    true
+  );
   const wallMat = new THREE.MeshStandardMaterial({
     color: '#060912',
     roughness: 0.45,
@@ -393,7 +590,6 @@ export function buildHubRotunda(opts: {
   wallMesh.position.y = rotundaHeight * 0.5;
   root.add(wallMesh);
 
-  // 3. Curved Upper Torus Cornice Framing Open Zenith (Nebula Sky)
   const corniceGeo = new THREE.TorusGeometry(rotundaRadius * 0.98, 0.28, 16, 96);
   const corniceMat = new THREE.MeshStandardMaterial({
     color: accentHex,
@@ -407,7 +603,6 @@ export function buildHubRotunda(opts: {
   cornice.position.y = rotundaHeight - 0.15;
   root.add(cornice);
 
-  // 4. Central Slowly Breathing Light Beacon (orienting the eye, TZ v2 §4.1)
   const beaconGroup = new THREE.Group();
   beaconGroup.name = 'hub_central_beacon';
   beaconGroup.position.set(0, 2.4, 0);
@@ -424,19 +619,23 @@ export function buildHubRotunda(opts: {
   beaconSphere.name = 'beacon_core_sphere';
   beaconGroup.add(beaconSphere);
 
-  // 2 Intersecting Gilded Rings around beacon core
-  const bRing1 = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.035, 12, 36), corniceMat);
+  const bRing1 = new THREE.Mesh(
+    new THREE.TorusGeometry(0.72, 0.035, 12, 36),
+    corniceMat
+  );
   bRing1.name = 'beacon_ring_1';
   beaconGroup.add(bRing1);
 
-  const bRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.03, 12, 40), corniceMat);
+  const bRing2 = new THREE.Mesh(
+    new THREE.TorusGeometry(0.92, 0.03, 12, 40),
+    corniceMat
+  );
   bRing2.name = 'beacon_ring_2';
   bRing2.rotation.x = Math.PI * 0.4;
   beaconGroup.add(bRing2);
 
   root.add(beaconGroup);
 
-  // 5. GPU-Driven Celestial Atmospheric Particles around Rotunda
   const gpuParticles = new GpuParticleSystem({
     particleCount: 220,
     radiusX: rotundaRadius - 1.8,
@@ -448,22 +647,20 @@ export function buildHubRotunda(opts: {
   });
   root.add(gpuParticles.points);
 
-  // 6. 25 Round Volumetric Portal Nodes (§4.2 & §4.3 Layout Generator)
   const allNodes = getWorldNodes();
-  // Filter ready room nodes (ROOM_001 .. ROOM_025)
-  const roomNodes = allNodes.filter((n) => /^ROOM_\d+$/i.test(n.id)).slice(0, 25);
+  const roomNodes = allNodes
+    .filter((n) => /^ROOM_\d+$/i.test(n.id))
+    .slice(0, 25);
   const totalPortals = roomNodes.length;
-
   const portalGroups: THREE.Group[] = [];
 
   roomNodes.forEach((node, index) => {
-    // Golden spiral / concentric shell distribution (TZ v2 §4.3)
     const angle = (index / totalPortals) * Math.PI * 2 - Math.PI * 0.5;
-    const shellRadius = rotundaRadius - 1.25; // 13.95m
-    const heightTier = index % 2 === 0 ? 2.1 : 2.5; // Slight alternating height for organic architectural rhythm
+    const shellRadius = rotundaRadius - 1.25;
+    const heightTier = index % 2 === 0 ? 2.1 : 2.5;
     const px = Math.cos(angle) * shellRadius;
     const pz = Math.sin(angle) * shellRadius;
-    const rotY = Math.atan2(-px, -pz); // Facing directly inward towards player at center
+    const rotY = Math.atan2(-px, -pz);
 
     const resolvedNeb = resolveRoomNebulaMapping(node.id);
     const pAccent = resolvedNeb.nebula.palette[0] ?? accentHex;
@@ -480,6 +677,7 @@ export function buildHubRotunda(opts: {
       accentHex: pAccent,
       plasmaHex: pPlasma,
       phaseSeed: index * 1.618,
+      targetId: `HUB_PORTAL_${node.id}`,
     });
 
     root.add(portal);
@@ -491,53 +689,50 @@ export function buildHubRotunda(opts: {
       roomId: node.id,
       title: `${node.symbol} · ${node.title}`,
       titleRu: `${node.symbol} · ${node.titleRu ?? node.title}`,
-      subtitle: `${node.dimension} · Round Portal Node`,
-      subtitleRu: `${node.dimension} · Round Portal Node`,
+      subtitle: `${node.dimension} · Orbital Portal`,
+      subtitleRu: `${node.dimension} · Orbital Portal`,
     });
   });
 
   return {
-    update: (dt: number, timeSec: number, playerPose: { x: number; y: number; z: number }) => {
-      // 1. Central Beacon Breathing
+    update: (
+      dt: number,
+      timeSec: number,
+      playerPose: { x: number; y: number; z: number }
+    ) => {
       const breathe = Math.sin(timeSec * 0.8) * 0.15;
       beaconSphere.scale.setScalar(1.0 + breathe * 0.1);
       bRing1.rotation.y += 0.25 * dt;
       bRing2.rotation.z -= 0.3 * dt;
       bRing2.rotation.x += 0.15 * dt;
 
-      // 2. Halo Floor Pulse
       const haloPulse = 0.5 + Math.sin(timeSec * 1.4) * 0.2;
       spawnHaloMat.emissiveIntensity = haloPulse;
 
-      // 3. GPU Particles Update (zero per-frame CPU allocation)
       gpuParticles.update(timeSec, { energy: 0.4 + breathe * 0.2 });
 
-      // 4. Portal Node Reactive Behaviors (P2: gaze & proximity reaction, TZ v2 §4.2)
       portalGroups.forEach((pg) => {
         const u = pg.userData as PortalNodeUserData;
         if (!u) return;
 
-        // Gentle rotation of the event horizon aperture rift
         const aperture = pg.getObjectByName('portal_window_aperture');
         if (aperture) {
-          aperture.rotation.z += 0.18 * dt;
+          aperture.rotation.z += 0.16 * dt;
         }
 
-        // Distance from player
         const dx = pg.position.x - playerPose.x;
         const dz = pg.position.z - playerPose.z;
         const dist = Math.sqrt(dx * dx + dz * dz);
 
-        // Proximity reaction: within 3.5m iris expands gently
         if (dist < 3.5) {
-          const proxT = 1.0 - (dist / 3.5);
-          u.targetIrisScale = 1.0 + proxT * 0.15;
+          const proxT = 1.0 - dist / 3.5;
+          u.targetIrisScale = 1.0 + proxT * 0.12;
         } else {
           u.targetIrisScale = 1.0;
         }
 
-        // Smooth iris scale transition
-        u.irisScale += (u.targetIrisScale - u.irisScale) * Math.min(1.0, dt * 5.0);
+        u.irisScale +=
+          (u.targetIrisScale - u.irisScale) * Math.min(1.0, dt * 5.0);
         pg.scale.setScalar(u.irisScale);
       });
     },

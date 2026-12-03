@@ -103,6 +103,10 @@ export class HubEngine {
 
   private snapCooldown = 0;
   private teleportStickCooldown = 0;
+  private portalEntryCooldown = 1.6;
+  private onPortalProximityEnter:
+    | ((target: SpatialInteractiveTarget) => void)
+    | null = null;
   private builtTopologyKey = '';
   private lastIncrementalStateVersion = -1;
   private fovZoom = false;
@@ -119,6 +123,7 @@ export class HubEngine {
   private segmentDwellTimer = 0;
   private recentSnapTurns = 0;
   private snapBurstWindow = 0;
+  private lastHoveredTargetId: string | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     let glRenderer: THREE.WebGLRenderer;
@@ -171,7 +176,7 @@ export class HubEngine {
 
     this.raycaster = new THREE.Raycaster();
     this.raycaster.near = 0.15;
-    this.raycaster.far = 22.0;
+    this.raycaster.far = 42.0;
 
     this.reticleMesh = new THREE.Mesh(
       new THREE.RingGeometry(0.025, 0.045, 28),
@@ -621,8 +626,15 @@ export class HubEngine {
     }, speed);
   }
 
+  public setOnPortalProximityEnter(
+    cb: ((target: SpatialInteractiveTarget) => void) | null
+  ): void {
+    this.onPortalProximityEnter = cb;
+  }
+
   public transitionToThresholdBranch(branch: CorridorBranch): void {
     if (this.transitionInProgress) return;
+    onboardingFSM.notifyPortalCommitted();
     this.transitionInProgress = true;
     this.comfort.triggerFadeTransition(() => {
       try {
@@ -638,6 +650,7 @@ export class HubEngine {
     segment: 1 | 2 | 3
   ): void {
     if (this.transitionInProgress) return;
+    onboardingFSM.notifyPortalCommitted();
     this.transitionInProgress = true;
     this.comfort.triggerFadeTransition(() => {
       try {
@@ -914,6 +927,8 @@ export class HubEngine {
     this.interactiveEntries = [];
     this.walkableMeshes = [];
     this.segmentDwellTimer = 0;
+    this.portalEntryCooldown = 1.6;
+    this.lastHoveredTargetId = null;
     roomStreamer.unmountCurrentRoom(this.roomApiRoot, this.scene);
     nebulaSkySystem.unmountSky(this.worldRoot, this.scene);
     disposeThreeHierarchy(this.worldRoot);
@@ -934,16 +949,9 @@ export class HubEngine {
         this.walkableMeshes
       );
       this.pose = { x: 0, y: 0, z: 5.8, yaw: 0, pitch: 0 };
-      nebulaSkySystem.mountRoomSkyAndLighting(
-        'threshold',
-        this.worldRoot,
-        this.scene,
-        {
-          nebulaId: 'NEB_0001',
-          intensity: 1.15,
-          ambientScale: 1.1,
-        }
-      );
+      if (spatialAudioSystem.getCurrentMp3Url() !== 'assets/audio/intro.mp3') {
+        spatialAudioSystem.stopRoomSoundtrack();
+      }
       spatialAudioSystem.playRoomSoundtrack(
         'assets/audio/intro.mp3',
         108,
@@ -963,15 +971,9 @@ export class HubEngine {
         this.walkableMeshes
       );
       this.pose = { x: 0, y: 0, z: 12.5, yaw: 0, pitch: 0 };
-      nebulaSkySystem.mountRoomSkyAndLighting(
-        `corridor_${state.branch}_${state.segmentIndex}`,
-        this.worldRoot,
-        this.scene,
-        {
-          nebulaId: state.branch === 'ascend' ? 'NEB_0002' : 'NEB_0012',
-          intensity: 1.1,
-        }
-      );
+      if (spatialAudioSystem.getCurrentMp3Url() !== 'assets/audio/intro.mp3') {
+        spatialAudioSystem.stopRoomSoundtrack();
+      }
       spatialAudioSystem.setCorridorVerticalCrossfade(
         state.branch === 'ascend' ? 1.0 : 0.0,
         `Sector Room ${state.segmentIndex}`
@@ -980,7 +982,7 @@ export class HubEngine {
     }
 
     if (state.location === 'void') {
-      spatialAudioSystem.stopRoomSoundtrack();
+      spatialAudioSystem.stopRoomSoundtrack({ silenceVoid: true });
       roomStreamer.mountVoidFallback(
         state.currentRoomId || 'ROOM_412',
         this.worldRoot,
@@ -997,7 +999,7 @@ export class HubEngine {
     const roomId = state.currentRoomId || 'ROOM_001';
     const roomManifest = getRoomV1Manifest(roomId);
     if (!roomManifest) {
-      spatialAudioSystem.stopRoomSoundtrack();
+      spatialAudioSystem.stopRoomSoundtrack({ silenceVoid: true });
       roomStreamer.mountVoidFallback(
         roomId || 'UNKNOWN_ROOM',
         this.worldRoot,
@@ -1188,13 +1190,15 @@ export class HubEngine {
       CorridorBuilder.updateDynamicAtmosphere(
         this.worldRoot,
         this.gameTimeSec,
-        state.comfort.reducedMotion
+        state.comfort.reducedMotion,
+        this.lastHoveredTargetId
       );
       if (this.roomApiRoot && this.roomApiRoot.children.length > 0) {
         CorridorBuilder.updateDynamicAtmosphere(
           this.roomApiRoot,
           this.gameTimeSec,
-          state.comfort.reducedMotion
+          state.comfort.reducedMotion,
+          this.lastHoveredTargetId
         );
       }
     }
@@ -1220,8 +1224,53 @@ export class HubEngine {
 
     // 6. RAYCAST & PRELOAD / CONTEXTUAL DISCOVERY
     const hovered = this.performRaycast(desktopInput);
+    this.lastHoveredTargetId = this.paused ? null : (hovered.target?.id ?? null);
 
     if (!this.paused) {
+      if (this.portalEntryCooldown > 0) {
+        this.portalEntryCooldown = Math.max(
+          0,
+          this.portalEntryCooldown - gameDt
+        );
+      }
+
+      // Walk-through / step-into portal activation (desktop glide, thumbstick teleport, or VR physical step)
+      if (
+        !this.transitionInProgress &&
+        this.portalEntryCooldown <= 0 &&
+        this.onPortalProximityEnter
+      ) {
+        this.worldRoot.updateMatrixWorld(true);
+        const activeCam = isXR ? this.renderer.xr.getCamera() : this.camera;
+        activeCam.getWorldPosition(this._scratchDir);
+        const playerWorldX = this._scratchDir.x;
+        const playerWorldZ = this._scratchDir.z;
+
+        for (const entry of this.interactiveEntries) {
+          const kind = entry.target.kind;
+          if (
+            kind !== 'corridor-door' &&
+            kind !== 'room-door' &&
+            kind !== 'segment-portal' &&
+            kind !== 'corridor-return' &&
+            kind !== 'threshold-branch'
+          ) {
+            continue;
+          }
+          if (!this.isObjectChainVisible(entry.mesh)) continue;
+          entry.mesh.getWorldPosition(this._scratchOrigin);
+          const distXZ = Math.hypot(
+            playerWorldX - this._scratchOrigin.x,
+            playerWorldZ - this._scratchOrigin.z
+          );
+          if (distXZ < 1.05) {
+            this.portalEntryCooldown = 1.6;
+            this.onPortalProximityEnter(entry.target);
+            break;
+          }
+        }
+      }
+
       // Preload target room's nebula texture on door gaze (TZ.md §3.7)
       if (
         hovered.target &&
@@ -1314,6 +1363,15 @@ export class HubEngine {
     return Math.asin(Math.max(-1, Math.min(1, this._scratchDir.y)));
   }
 
+  private isObjectChainVisible(obj: THREE.Object3D): boolean {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
+  }
+
   private clampPositionDirect(
     nx: number,
     nz: number,
@@ -1321,16 +1379,16 @@ export class HubEngine {
   ): void {
     const maxW =
       state.location === 'threshold'
-        ? 12.2
-        : state.location === 'corridor'
-        ? 8.5
-        : 6.8;
-    const maxD =
-      state.location === 'threshold'
-        ? 12.2
+        ? 12.6
         : state.location === 'corridor'
         ? 16.5
-        : 7.8;
+        : 9.2;
+    const maxD =
+      state.location === 'threshold'
+        ? 14.0
+        : state.location === 'corridor'
+        ? 20.5
+        : 11.8;
     this.pose.x = Math.max(-maxW, Math.min(maxW, nx));
     this.pose.z = Math.max(-maxD, Math.min(maxD, nz));
   }
@@ -1353,7 +1411,10 @@ export class HubEngine {
     const activeEntries = this.paused
       ? this.pauseInteractiveEntries
       : this.interactiveEntries;
-    const targetMeshes = activeEntries.map((e) => e.mesh);
+    const visibleEntries = activeEntries.filter((e) =>
+      this.isObjectChainVisible(e.mesh)
+    );
+    const targetMeshes = visibleEntries.map((e) => e.mesh);
     let interactiveHits: THREE.Intersection<THREE.Object3D>[] = [];
     let rayUsed = false;
 
@@ -1442,7 +1503,7 @@ export class HubEngine {
         this.raycaster.set(this._scratchOrigin, this._scratchDir);
         floorHits = this.raycaster.intersectObjects(this.walkableMeshes, true);
       }
-      if (floorHits.length > 0 && floorHits[0].distance <= 14.0) {
+      if (floorHits.length > 0 && floorHits[0].distance <= 22.0) {
         const pt = floorHits[0].point;
         this.comfort.teleportRing.visible = true;
         this.comfort.teleportRing.position.set(pt.x, pt.y + 0.015, pt.z);

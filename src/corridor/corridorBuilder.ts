@@ -6,7 +6,15 @@ import { CorridorBranch } from '../room-sdk';
 import { spatialAudioSystem } from '../systems/audio/spatialAudioSystem';
 import { nebulaSkySystem } from '../systems/sky/nebulaSkySystem';
 import { HubPlayerState } from '../state/playerState';
-import { buildRoundPortalNode } from '../world/hubRotundaBuilder';
+import {
+  buildRoundPortalNode,
+  clearPortalCoronaTextureCache,
+  PortalNodeUserData,
+} from '../world/hubRotundaBuilder';
+import {
+  buildThresholdConstellations,
+  updateThresholdConstellations,
+} from './constellationBuilder';
 
 export interface WorldGraphNode {
   id: string;
@@ -83,6 +91,21 @@ export function clearSignageTextureCache(): void {
     tex.dispose();
   }
   signageTextureCache.clear();
+  if (sharedFloorGlowTex) {
+    if (sharedFloorGlowTex.userData) {
+      sharedFloorGlowTex.userData.cachedSignage = false;
+    }
+    sharedFloorGlowTex.dispose();
+    sharedFloorGlowTex = null;
+  }
+  if (sharedMoveHaloTex) {
+    if (sharedMoveHaloTex.userData) {
+      sharedMoveHaloTex.userData.cachedSignage = false;
+    }
+    sharedMoveHaloTex.dispose();
+    sharedMoveHaloTex = null;
+  }
+  clearPortalCoronaTextureCache();
 }
 
 function storeCachedSignageTexture(
@@ -1999,6 +2022,231 @@ const SECTOR_HALL_META: Record<
   },
 };
 
+let sharedFloorGlowTex: THREE.Texture | null = null;
+let sharedMoveHaloTex: THREE.Texture | null = null;
+
+function getSharedFloorGlowTexture(): THREE.Texture {
+  if (sharedFloorGlowTex) return sharedFloorGlowTex;
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    tex.needsUpdate = true;
+    tex.userData = { cachedSignage: true };
+    sharedFloorGlowTex = tex;
+    return tex;
+  }
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(
+    size * 0.5,
+    size * 0.5,
+    4,
+    size * 0.5,
+    size * 0.5,
+    size * 0.48
+  );
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.72)');
+  grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.34)');
+  grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.09)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.userData = { cachedSignage: true };
+  sharedFloorGlowTex = tex;
+  return tex;
+}
+
+function getSharedMoveHaloTexture(): THREE.Texture {
+  if (sharedMoveHaloTex) return sharedMoveHaloTex;
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    tex.needsUpdate = true;
+    tex.userData = { cachedSignage: true };
+    sharedMoveHaloTex = tex;
+    return tex;
+  }
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(
+    size * 0.5,
+    size * 0.5,
+    size * 0.18,
+    size * 0.5,
+    size * 0.5,
+    size * 0.48
+  );
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  grad.addColorStop(0.58, 'rgba(255, 255, 255, 0.14)');
+  grad.addColorStop(0.78, 'rgba(255, 255, 255, 0.58)');
+  grad.addColorStop(0.9, 'rgba(255, 255, 255, 0.18)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.userData = { cachedSignage: true };
+  sharedMoveHaloTex = tex;
+  return tex;
+}
+
+/**
+ * Feathered translucent Star-Glass Observatory floor texture:
+ * deep nocturnal mist pool with graceful curved starlight drifts guiding toward portals
+ * and subtle suspended stardust motes — zero sharp CAD circles or tick marks.
+ */
+export function createStarGlassObservatoryTexture(
+  accentHex: string,
+  secondaryHex: string,
+  portalAnglesRad: number[] = []
+): THREE.CanvasTexture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
+    tex.needsUpdate = true;
+    return tex as unknown as THREE.CanvasTexture;
+  }
+
+  const size = 1024;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Feathered deep nocturnal glass pool fading cleanly to zero at outer boundary
+  const baseGrad = ctx.createRadialGradient(cx, cy, 18, cx, cy, size * 0.49);
+  baseGrad.addColorStop(0.0, 'rgba(7, 12, 26, 0.52)');
+  baseGrad.addColorStop(0.42, 'rgba(6, 10, 22, 0.30)');
+  baseGrad.addColorStop(0.75, 'rgba(4, 7, 16, 0.10)');
+  baseGrad.addColorStop(1.0, 'rgba(4, 6, 14, 0.0)');
+  ctx.fillStyle = baseGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.49, 0, Math.PI * 2);
+  ctx.fill();
+
+  const accentColor = new THREE.Color(accentHex);
+  const secondaryColor = new THREE.Color(secondaryHex);
+  const acR = Math.round(accentColor.r * 255);
+  const acG = Math.round(accentColor.g * 255);
+  const acB = Math.round(accentColor.b * 255);
+  const scR = Math.round(secondaryColor.r * 255);
+  const scG = Math.round(secondaryColor.g * 255);
+  const scB = Math.round(secondaryColor.b * 255);
+
+  // Soft translucent nebula wisps echoing sky palette on the floor glass
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2 + 0.4;
+    const dist = 120 + (i % 2) * 95;
+    const wx = cx + Math.cos(ang) * dist;
+    const wy = cy + Math.sin(ang) * dist;
+    const wGrad = ctx.createRadialGradient(wx, wy, 6, wx, wy, 175);
+    const col = i % 2 === 0 ? `${acR},${acG},${acB}` : `${scR},${scG},${scB}`;
+    wGrad.addColorStop(0.0, `rgba(${col}, 0.085)`);
+    wGrad.addColorStop(0.6, `rgba(${col}, 0.025)`);
+    wGrad.addColorStop(1.0, `rgba(${col}, 0.0)`);
+    ctx.fillStyle = wGrad;
+    ctx.beginPath();
+    ctx.arc(wx, wy, 175, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Graceful curved starlight drift paths toward each portal (zero harsh straight spokes)
+  portalAnglesRad.forEach((worldAngle, idx) => {
+    const ca = worldAngle - Math.PI * 0.5;
+    const x0 = cx + Math.cos(ca) * 58;
+    const y0 = cy + Math.sin(ca) * 58;
+    const x1 = cx + Math.cos(ca) * 456;
+    const y1 = cy + Math.sin(ca) * 456;
+    const bendSign = idx % 2 === 0 ? 1 : -1;
+    const perp = ca + Math.PI * 0.5;
+    const cpx = cx + Math.cos(ca) * 250 + Math.cos(perp) * 34 * bendSign;
+    const cpy = cy + Math.sin(ca) * 250 + Math.sin(perp) * 34 * bendSign;
+
+    const rayGrad = ctx.createLinearGradient(x0, y0, x1, y1);
+    rayGrad.addColorStop(0.0, `rgba(${acR}, ${acG}, ${acB}, 0.02)`);
+    rayGrad.addColorStop(0.45, `rgba(${acR}, ${acG}, ${acB}, 0.24)`);
+    rayGrad.addColorStop(0.85, `rgba(${scR}, ${scG}, ${scB}, 0.14)`);
+    rayGrad.addColorStop(1.0, `rgba(${scR}, ${scG}, ${scB}, 0.0)`);
+    ctx.strokeStyle = rayGrad;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(cpx, cpy, x1, y1);
+    ctx.stroke();
+  });
+
+  // Subtle floor stardust pinpoints scattered across the translucent glass
+  for (let s = 0; s < 54; s++) {
+    const ang = s * 2.3999632;
+    const rad = 40 + Math.sqrt((s + 1) / 54) * 410;
+    const sx = cx + Math.cos(ang) * rad;
+    const sy = cy + Math.sin(ang) * rad;
+    const dotR = s % 6 === 0 ? 2.1 : 1.1;
+    ctx.fillStyle =
+      s % 3 === 0
+        ? `rgba(${acR}, ${acG}, ${acB}, 0.42)`
+        : `rgba(${scR}, ${scG}, ${scB}, 0.34)`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Merges soft feathered radial floor light pools directly underneath floating portals into 1 single draw call,
+ * grounding their spatial placement organically without clunky solid legs or hard CAD rings.
+ */
+export function buildPortalFloorTetherHalos(
+  root: THREE.Object3D,
+  positions: Array<{ x: number; z: number }>,
+  accentHex: string,
+  opacity = 0.28
+): void {
+  if (positions.length === 0) return;
+  const parts: THREE.BufferGeometry[] = [];
+  for (const pos of positions) {
+    const pool = new THREE.CircleGeometry(1.75, 28);
+    pool.rotateX(-Math.PI * 0.5);
+    pool.translate(pos.x, 0.022, pos.z);
+    parts.push(pool);
+  }
+  const merged = mergeBufferGeometries(parts);
+  const mesh = new THREE.Mesh(
+    merged,
+    new THREE.MeshBasicMaterial({
+      color: accentHex,
+      map: getSharedFloorGlowTexture(),
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    })
+  );
+  mesh.name = 'portal_floor_tether_halos';
+  root.add(mesh);
+}
+
 /**
  * Builds the Grand Gothic-Plasma-Cosmic Cathedral Starting Hall (Threshold) and the 3 Sector Halls (I, II, III)
  * driven by the 4-Layer Real Astronomical Nebula Sky & OKLab Palette Lighting System (TZ.md §3 & §4).
@@ -2025,54 +2273,8 @@ export class CorridorBuilder {
       }
     );
 
-    const floorTex = createCosmicFloorTexture(
-      'rgba(229, 193, 88, 0.28)',
-      5,
-      5
-    );
-    // Polished dark basalt stone reflecting plasma columns and portals
-    const cosmicFloorMat = new THREE.MeshStandardMaterial({
-      color: '#0d1322',
-      map: floorTex,
-      roughness: 0.16,
-      metalness: 0.58,
-    });
-
-    const stoneWallTex = createArchitecturalWallTexture(
-      '#070a13',
-      skyRig.palette[0] ?? '#e5c158',
-      '#9d4edd',
-      6,
-      1
-    );
-    const gothicBasaltMat = new THREE.MeshStandardMaterial({
-      color: '#111624',
-      map: stoneWallTex,
-      roughness: 0.52,
-      metalness: 0.24,
-    });
-
-    const goldHeroMat = new THREE.MeshStandardMaterial({
-      color: '#e5c158',
-      roughness: 0.18,
-      metalness: 0.86,
-      emissive: '#54380c',
-      emissiveIntensity: 0.42,
-    });
-    const cyanHeroMat = new THREE.MeshStandardMaterial({
-      color: '#4ea8de',
-      roughness: 0.18,
-      metalness: 0.86,
-      emissive: '#0e3b66',
-      emissiveIntensity: 0.48,
-    });
-    const violetHeroMat = new THREE.MeshStandardMaterial({
-      color: '#b388ff',
-      roughness: 0.18,
-      metalness: 0.86,
-      emissive: '#38146b',
-      emissiveIntensity: 0.48,
-    });
+    const primaryHex = skyRig.palette[0] ?? '#e5c158';
+    const secondaryHex = skyRig.palette[2] ?? '#68c8ff';
 
     // 1. Invisible Walkable Floor (Zero heavy stone platform blocking the open cosmic abyss!)
     const invisibleFloor = new THREE.Mesh(
@@ -2084,21 +2286,48 @@ export class CorridorBuilder {
     root.add(invisibleFloor);
     walkableMeshes.push(invisibleFloor);
 
-    // Subtle floating cosmic stardust ring where player stands
-    const floorRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.2, 2.26, 64),
+    // Feathered Star-Glass Observatory floor disk with graceful starlight drifts to the 3 Sector portals
+    const observatoryTex = createStarGlassObservatoryTexture(
+      primaryHex,
+      secondaryHex,
+      [-Math.PI * 0.255, 0, Math.PI * 0.255]
+    );
+    const observatoryFloor = new THREE.Mesh(
+      new THREE.CircleGeometry(14.5, 64),
       new THREE.MeshBasicMaterial({
-        color: '#e5c158',
+        map: observatoryTex,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    observatoryFloor.rotation.x = -Math.PI * 0.5;
+    observatoryFloor.position.set(0, 0.012, -1.5);
+    observatoryFloor.name = 'threshold_observatory_floor';
+    root.add(observatoryFloor);
+
+    // Subtle feathered stardust aura where player steps forward & gazes upward
+    const floorRing = new THREE.Mesh(
+      new THREE.CircleGeometry(2.35, 48),
+      new THREE.MeshBasicMaterial({
+        color: primaryHex,
+        map: getSharedMoveHaloTexture(),
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.35,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
       })
     );
     floorRing.rotation.x = -Math.PI * 0.5;
-    floorRing.position.y = 0.015;
+    floorRing.position.set(0, 0.018, 1.8);
+    floorRing.name = 'onboarding_move_ring';
     root.add(floorRing);
 
-    // 2. Audio-Reactive Iridescent Bubbles & Celestial Particles Floating in Open Space
+    // 2. Ritual Sign Constellations across the celestial dome (3 draw calls total)
+    buildThresholdConstellations(root, 26.5);
+
+    // 3. Audio-Reactive Iridescent Bubbles & Celestial Particles Floating in Open Space
     buildAudioReactiveBubblesAndParticles({
       root,
       radiusX: 10.5,
@@ -2109,8 +2338,8 @@ export class CorridorBuilder {
       particleCount: 180,
     });
 
-    // 3. Floating Stargate Apertures: Sector I (Ascent), Sector II (Descent), Sector III (Deep Field)
-    // Pure floating celestial stargates: ZERO doors, ZERO walls, ZERO pedestals!
+    // 4. Floating Stargate Apertures: Sector I (Ascent), Sector II (Descent), Sector III (Deep Field)
+    // Pure floating weightless orbital stargates: ZERO pedestals, ZERO hanging legs!
     const atriumGroup = new THREE.Group();
     atriumGroup.name = 'threshold_atrium_reveal_group';
     root.add(atriumGroup);
@@ -2153,13 +2382,22 @@ export class CorridorBuilder {
       },
     ];
 
+    buildPortalFloorTetherHalos(
+      atriumGroup,
+      cosmicDoorsSpec.map((s) => ({ x: s.x, z: s.z })),
+      primaryHex,
+      0.3
+    );
+
     cosmicDoorsSpec.forEach((spec, idx) => {
       const meta = SECTOR_HALL_META[spec.segment];
+      const targetId = `THRESHOLD_SECTOR_${spec.segment}`;
       const portalGroup = buildRoundPortalNode({
         x: spec.x,
         y: 2.2,
         z: spec.z,
         rotY: spec.rotY,
+        targetId,
         node: {
           id: `SECTOR_${spec.segment}`,
           symbol: meta.symbol,
@@ -2179,7 +2417,7 @@ export class CorridorBuilder {
 
       atriumGroup.add(portalGroup);
       registerTarget(portalGroup, {
-        id: `THRESHOLD_SECTOR_${spec.segment}`,
+        id: targetId,
         kind: 'segment-portal',
         branch: spec.branch,
         segment: spec.segment,
@@ -2205,7 +2443,8 @@ export class CorridorBuilder {
   public static updateDynamicAtmosphere(
     root: THREE.Object3D,
     timeSec: number,
-    reducedMotion = false
+    reducedMotion = false,
+    hoveredTargetId: string | null = null
   ): void {
     const spectrum = spatialAudioSystem.getMultiBandSpectrum(timeSec);
     const bands = spectrum.bands;
@@ -2216,6 +2455,9 @@ export class CorridorBuilder {
     const toneHz = spectrum.toneHz;
     const centroid = spectrum.spectralCentroid;
     const energy = spectrum.overallEnergy;
+
+    // Update Threshold ritual sky constellations with gentle music-responsive breath
+    updateThresholdConstellations(root, timeSec, energy, reducedMotion);
 
     // Compute smooth bounded frame delta `dt` from `timeSec` stored on `root.userData`
     const prevTime =
@@ -2231,9 +2473,36 @@ export class CorridorBuilder {
     const bubbles = this._scratchBubbles;
     bubbles.length = 0;
 
-    // Pass 1: Collect soap bubbles and update non-bubble elements with smooth incremental dt integration
+    // Track current portal gaze intensity so child rings/apertures inside each portal respond smoothly
+    let activePortalGaze = 0;
+
+    // Pass 1: Collect soap bubbles and update non-bubble elements + orbital floating portals
     root.traverse((obj) => {
-      if (obj.name === 'audio_soap_bubble') {
+      if (obj.name.startsWith('round_portal_')) {
+        const u = obj.userData as Partial<PortalNodeUserData>;
+        if (typeof u.baseY !== 'number') {
+          u.baseY = obj.position.y;
+        }
+        const isHovered = Boolean(
+          hoveredTargetId &&
+            (u.targetId === hoveredTargetId || u.id === hoveredTargetId)
+        );
+        u.hovered = isHovered;
+        const curGaze = typeof u.gazeIntensity === 'number' ? u.gazeIntensity : 0;
+        const nextGaze =
+          curGaze + ((isHovered ? 1 : 0) - curGaze) * Math.min(1, dt * 6.5);
+        u.gazeIntensity = nextGaze;
+        activePortalGaze = nextGaze;
+
+        const seed = typeof u.phaseSeed === 'number' ? u.phaseSeed : 0;
+        if (!reducedMotion) {
+          obj.position.y = u.baseY + Math.sin(timeSec * 0.72 + seed) * 0.085;
+          obj.scale.setScalar(1.0 + nextGaze * 0.055);
+        } else {
+          obj.position.y = u.baseY;
+          obj.scale.setScalar(1.0 + nextGaze * 0.025);
+        }
+      } else if (obj.name === 'audio_soap_bubble') {
         bubbles.push(obj as THREE.Mesh);
       } else if (obj.name === 'plasma_vortex_core') {
         const mesh = obj as THREE.Mesh;
@@ -2319,6 +2588,22 @@ export class CorridorBuilder {
           mat.opacity =
             0.66 + Math.sin(timeSec * 1.25 + seed) * 0.14 + beat * 0.12;
         }
+      } else if (obj.name === 'portal_window_aperture') {
+        const mesh = obj as THREE.Mesh;
+        const mat = mesh.material as THREE.MeshBasicMaterial;
+        const seed = (mesh.userData?.phaseSeed as number) ?? 0;
+        const parentGaze =
+          (mesh.parent?.userData as Partial<PortalNodeUserData> | undefined)
+            ?.gazeIntensity ?? activePortalGaze;
+        if (!reducedMotion) {
+          mesh.rotation.z += (0.06 + parentGaze * 0.22) * dt;
+          mat.opacity = Math.min(
+            1.0,
+            0.84 + Math.sin(timeSec * 0.8 + seed) * 0.05 + parentGaze * 0.12
+          );
+        } else {
+          mat.opacity = 0.92;
+        }
       } else if (obj.name === 'portal_vortex_aperture') {
         const mesh = obj as THREE.Mesh;
         const mat = mesh.material as THREE.MeshStandardMaterial;
@@ -2329,24 +2614,45 @@ export class CorridorBuilder {
         }
       } else if (obj.name === 'portal_stargate_ring') {
         const mesh = obj as THREE.Mesh;
-        const speed = (mesh.userData?.speed as number) ?? 0.38;
+        const speed = (mesh.userData?.speed as number) ?? 0.34;
+        const parentGaze =
+          (mesh.parent?.userData as Partial<PortalNodeUserData> | undefined)
+            ?.gazeIntensity ?? activePortalGaze;
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        if (mat && 'emissiveIntensity' in mat) {
+          mat.emissiveIntensity = 0.88 + parentGaze * 0.52;
+        }
         if (!reducedMotion) {
-          mesh.rotation.z += speed * dt * (1 + beat * 0.25);
+          mesh.rotation.z += speed * dt * (1 + beat * 0.2 + parentGaze * 1.35);
         }
       } else if (obj.name === 'portal_inner_stargate_ring') {
         const mesh = obj as THREE.Mesh;
-        const speed = (mesh.userData?.speed as number) ?? -0.55;
+        const speed = (mesh.userData?.speed as number) ?? -0.48;
+        const parentGaze =
+          (mesh.parent?.userData as Partial<PortalNodeUserData> | undefined)
+            ?.gazeIntensity ?? activePortalGaze;
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        if (mat && 'emissiveIntensity' in mat) {
+          mat.emissiveIntensity = 0.72 + parentGaze * 0.48;
+        }
         if (!reducedMotion) {
-          mesh.rotation.z += speed * dt * (1 + beat * 0.25);
+          mesh.rotation.z += speed * dt * (1 + beat * 0.2 + parentGaze * 1.5);
         }
       } else if (obj.name === 'portal_horizon_core') {
         const mesh = obj as THREE.Mesh;
         const mat = mesh.material as THREE.MeshBasicMaterial;
         const seed = (mesh.userData?.phaseSeed as number) ?? 0;
+        const parentGaze =
+          (mesh.parent?.userData as Partial<PortalNodeUserData> | undefined)
+            ?.gazeIntensity ?? activePortalGaze;
         if (!reducedMotion) {
-          mesh.rotation.z -= 0.18 * dt;
-          mat.opacity =
-            0.32 + Math.sin(timeSec * 1.1 + seed) * 0.08 + beat * 0.14;
+          mesh.rotation.z -= (0.14 + parentGaze * 0.28) * dt;
+          mat.opacity = Math.min(
+            0.72,
+            0.28 + Math.sin(timeSec * 0.95 + seed) * 0.06 + beat * 0.1 + parentGaze * 0.26
+          );
+        } else {
+          mat.opacity = 0.3 + parentGaze * 0.22;
         }
       }
     });
@@ -2653,8 +2959,8 @@ export class CorridorBuilder {
     if (moveRing) {
       moveRing.visible = visual.showMoveRing;
       if (!reducedMotion) {
-        const scale = 1 + Math.sin(timeSec * 3.2) * 0.08;
-        moveRing.scale.set(scale, 1, scale);
+        const scale = 1 + Math.sin(timeSec * 1.4) * 0.04;
+        moveRing.scale.set(scale, scale, 1);
       }
     }
 
@@ -2729,6 +3035,42 @@ export class CorridorBuilder {
     root.add(invisibleFloor);
     walkableMeshes.push(invisibleFloor);
 
+    // Feathered Star-Glass Observatory floor anchoring the player in the Sector Hall
+    const segmentNodes = getWorldNodes().filter((n) => n.segment === segment);
+    const nodeCount = segmentNodes.length;
+    const radius = 17.0;
+    const sectorPortalAngles: number[] = [
+      -Math.PI * 0.44,
+      Math.PI * 0.44,
+      Math.PI,
+    ];
+    for (let i = 0; i < nodeCount; i++) {
+      const a =
+        nodeCount > 1
+          ? -Math.PI * 0.36 + (i / (nodeCount - 1)) * (Math.PI * 0.72)
+          : 0;
+      sectorPortalAngles.push(a);
+    }
+
+    const sectorFloorTex = createStarGlassObservatoryTexture(
+      accentHex,
+      meta.plasmaHex,
+      sectorPortalAngles
+    );
+    const sectorObservatoryFloor = new THREE.Mesh(
+      new THREE.CircleGeometry(19.5, 64),
+      new THREE.MeshBasicMaterial({
+        map: sectorFloorTex,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    sectorObservatoryFloor.rotation.x = -Math.PI * 0.5;
+    sectorObservatoryFloor.position.set(0, 0.012, -1.5);
+    sectorObservatoryFloor.name = 'sector_observatory_floor';
+    root.add(sectorObservatoryFloor);
+
     // Subtle floating cosmic stardust ring where player stands
     const floorRing = new THREE.Mesh(
       new THREE.RingGeometry(2.4, 2.48, 64),
@@ -2736,11 +3078,12 @@ export class CorridorBuilder {
         color: accentHex,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.36,
+        depthWrite: false,
       })
     );
     floorRing.rotation.x = -Math.PI * 0.5;
-    floorRing.position.set(0, 0.015, 0);
+    floorRing.position.set(0, 0.018, 0);
     root.add(floorRing);
 
     // 2. Audio-Reactive Iridescent Soap Bubbles & Soft Spherical Multi-Colored Particles
@@ -2757,10 +3100,8 @@ export class CorridorBuilder {
     });
 
     // 3. Floating Round Celestial Stargate Portals to every Artwork in this Sector
-    // Pure floating celestial stargates: ZERO rectangular doors, ZERO jambs, ZERO walls!
-    const segmentNodes = getWorldNodes().filter((n) => n.segment === segment);
-    const nodeCount = segmentNodes.length;
-    const radius = 17.0;
+    // Pure floating weightless orbital stargates: ZERO pedestals, ZERO hanging legs!
+    const tetherPositions: Array<{ x: number; z: number }> = [];
 
     segmentNodes.forEach((node, index) => {
       // Wide forward panoramic crescent arc spanning from -65 deg to +65 deg in front of player
@@ -2771,16 +3112,18 @@ export class CorridorBuilder {
       const px = Math.sin(angle) * radius;
       const pz = -Math.cos(angle) * radius - 1.5;
       const rotY = -angle;
+      tetherPositions.push({ x: px, z: pz });
 
       const isCompleted = state.completedRooms.includes(node.id);
       const isVisited = state.visitedRooms.includes(node.id);
-      const isPlanned = node.status === 'planned';
+      const targetId = `CORRIDOR_DOOR_${node.id}`;
 
       const portalGroup = buildRoundPortalNode({
         x: px,
         y: 2.2,
         z: pz,
         rotY,
+        targetId,
         node,
         visited: isVisited || isCompleted,
         accentHex,
@@ -2790,7 +3133,7 @@ export class CorridorBuilder {
 
       root.add(portalGroup);
       registerTarget(portalGroup, {
-        id: `CORRIDOR_DOOR_${node.id}`,
+        id: targetId,
         kind: 'corridor-door',
         roomId: node.id,
         status: node.status,
@@ -2808,12 +3151,15 @@ export class CorridorBuilder {
       const px = idx === 0 ? -14.2 : 14.2;
       const pz = 3.5;
       const rotY = idx === 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      tetherPositions.push({ x: px, z: pz });
+      const targetId = `PORTAL_SEG_${targetSeg}`;
 
       const northPortal = buildRoundPortalNode({
         x: px,
         y: 2.4,
         z: pz,
         rotY,
+        targetId,
         node: {
           id: `SECTOR_${targetSeg}`,
           symbol: targetMeta.symbol,
@@ -2833,7 +3179,7 @@ export class CorridorBuilder {
 
       root.add(northPortal);
       registerTarget(northPortal, {
-        id: `PORTAL_SEG_${targetSeg}`,
+        id: targetId,
         kind: 'segment-portal',
         branch: targetMeta.branch,
         segment: targetSeg,
@@ -2845,11 +3191,13 @@ export class CorridorBuilder {
     });
 
     // 5. South Floating Stargate: Return to Cosmic Nexus Threshold
+    tetherPositions.push({ x: 0, z: 15.2 });
     const southPortal = buildRoundPortalNode({
       x: 0,
       y: 2.2,
-      z: 14.0,
+      z: 15.2,
       rotY: Math.PI,
+      targetId: 'PORTAL_THRESHOLD',
       node: {
         id: 'PORTAL_THRESHOLD',
         symbol: '↺',
@@ -2876,6 +3224,9 @@ export class CorridorBuilder {
       subtitle: 'Return to the Grand Cosmic Nexus',
       subtitleRu: 'Return to the Grand Cosmic Nexus',
     });
+
+    // Single merged draw call for all floor tether halos under every Sector portal
+    buildPortalFloorTetherHalos(root, tetherPositions, accentHex, 0.24);
   }
 }
 

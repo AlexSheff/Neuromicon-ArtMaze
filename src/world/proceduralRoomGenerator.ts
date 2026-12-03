@@ -1,15 +1,14 @@
 import * as THREE from 'three';
 import { RoomV1Manifest } from '../room-sdk';
-import { HubPlayerState } from '../state/playerState';
+import { hubPlayerState, HubPlayerState } from '../state/playerState';
 import {
-  buildQuartzPlasmaColumn,
   buildFloorElectricCircuitSparks,
   buildAudioReactiveBubblesAndParticles,
+  buildPortalFloorTetherHalos,
+  buildQuartzPlasmaColumn,
   buildVRExplorerScaleFigure,
-  createArchitecturalWallTexture,
-  createCosmicFloorTexture,
-  createDoorLeafTexture,
   createSignageTexture,
+  createStarGlassObservatoryTexture,
   getWorldNodes,
   SpatialInteractiveTarget,
   WorldGraphNode,
@@ -822,56 +821,13 @@ export function buildProceduralRoom(opts: {
   const halfW = width * 0.5;
   const halfD = depth * 0.5;
 
-  // 1. Procedural Architectural Textures & Materials
-  const floorTex = createCosmicFloorTexture(
-    tone === 'warm' ? 'rgba(229, 193, 88, 0.28)' : 'rgba(78, 168, 222, 0.28)',
-    4,
-    4
-  );
-  const wallTex = createArchitecturalWallTexture(
-    '#060912',
-    accentHex,
-    plasmaHex,
-    config.shape === 'rotunda_colonnade' ? 8 : 4,
-    1
-  );
-  const doorLeafTex = createDoorLeafTexture(
-    '#070b16',
-    accentHex,
-    plasmaHex
-  );
-
-  const floorMat = new THREE.MeshStandardMaterial({
-    map: floorTex,
-    roughness: 0.16,
-    metalness: 0.58,
-  });
-  const wallMat = new THREE.MeshStandardMaterial({
-    map: wallTex,
-    roughness: 0.48,
-    metalness: 0.28,
-  });
-  const stoneTrimMat = new THREE.MeshStandardMaterial({
-    color: stoneHex,
-    roughness: 0.4,
-    metalness: 0.32,
-  });
+  // 1. Primary Rim Material
   const trimMat = new THREE.MeshStandardMaterial({
     color: accentHex,
     roughness: 0.2,
     metalness: 0.85,
     emissive: rimHex,
     emissiveIntensity: 0.28,
-  });
-  const doorLeafMat = new THREE.MeshStandardMaterial({
-    map: doorLeafTex,
-    roughness: 0.22,
-    metalness: 0.72,
-    emissive: accentHex,
-    emissiveIntensity: 0.16,
-  });
-  const warmLuminaireMat = new THREE.MeshBasicMaterial({
-    color: '#ffe8a3',
   });
 
   // 2. Invisible Walkable Floor Plane (Zero heavy stone floors blocking the cosmic void!)
@@ -884,6 +840,26 @@ export function buildProceduralRoom(opts: {
   root.add(invisibleFloor);
   walkableMeshes.push(invisibleFloor);
 
+  // Feathered Star-Glass Sanctuary floor disk guiding toward Artwork (-90 deg), Mirror (+90 deg), and Portals
+  const roomFloorTex = createStarGlassObservatoryTexture(
+    accentHex,
+    plasmaHex,
+    [-Math.PI * 0.5, Math.PI * 0.5, -Math.PI * 0.24, 0, Math.PI * 0.24, Math.PI]
+  );
+  const roomSanctuaryFloor = new THREE.Mesh(
+    new THREE.CircleGeometry(11.6, 64),
+    new THREE.MeshBasicMaterial({
+      map: roomFloorTex,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  roomSanctuaryFloor.rotation.x = -Math.PI * 0.5;
+  roomSanctuaryFloor.position.set(0, 0.012, 0);
+  roomSanctuaryFloor.name = 'room_sanctuary_observatory_floor';
+  root.add(roomSanctuaryFloor);
+
   // Subtle floating stardust constellation guide circle under player's feet
   const cosmicGuideRing = new THREE.Mesh(
     new THREE.RingGeometry(1.6, 1.64, 48),
@@ -891,11 +867,12 @@ export function buildProceduralRoom(opts: {
       color: accentHex,
       transparent: true,
       opacity: 0.35,
+      depthWrite: false,
       side: THREE.DoubleSide,
     })
   );
   cosmicGuideRing.rotation.x = -Math.PI * 0.5;
-  cosmicGuideRing.position.y = 0.02;
+  cosmicGuideRing.position.y = 0.018;
   root.add(cosmicGuideRing);
 
   // 3. Audio-Reactive Bubbles & Soft Particles floating in the open celestial cosmos
@@ -1051,11 +1028,16 @@ export function buildProceduralRoom(opts: {
     RH: { x: 0, z: 9.8, rotY: Math.PI },
   };
 
+  const roomTetherPositions: Array<{ x: number; z: number }> = [];
+  const hiddenPortalGates: Array<{ group: THREE.Object3D; reqKey: string }> = [];
+
   manifest.doors.forEach((door, doorIdx) => {
+    let hiddenReqKey: string | null = null;
+    let isVisibleNow = true;
     if (door.visibility === 'hidden') {
       if (!door.requirement) return;
-      const reqKey = `${manifest.id}:${door.requirement.type}:${door.requirement.target}`;
-      if (!state.discoveries.includes(reqKey)) return;
+      hiddenReqKey = `${manifest.id}:${door.requirement.type}:${door.requirement.target}`;
+      isVisibleNow = state.discoveries.includes(hiddenReqKey);
     }
 
     const destNode = getWorldNodes().find((n: WorldGraphNode) => n.id === door.destination);
@@ -1063,15 +1045,20 @@ export function buildProceduralRoom(opts: {
     const isPlanned = destNode?.status === 'planned';
     const pose = portalPlacements[door.id] ?? portalPlacements.C;
     const isRH = door.id === 'RH';
+    if (isVisibleNow) {
+      roomTetherPositions.push({ x: pose.x, z: pose.z });
+    }
 
     const destTitle = destManifest?.identity.name || door.label || door.destination;
     const destDim = destManifest?.identity.dimension || destNode?.dimension || manifest.identity.dimension;
+    const targetId = `ROOM_DOOR_${door.id}`;
 
     const roundPortal = buildRoundPortalNode({
       x: pose.x,
       y: 2.1,
       z: pose.z,
       rotY: pose.rotY,
+      targetId,
       node: destNode ?? ({
         id: door.destination,
         symbol: door.symbol || door.id,
@@ -1086,9 +1073,14 @@ export function buildProceduralRoom(opts: {
       phaseSeed: doorIdx * 1.618,
     });
 
+    roundPortal.visible = isVisibleNow;
+    if (hiddenReqKey) {
+      hiddenPortalGates.push({ group: roundPortal, reqKey: hiddenReqKey });
+    }
+
     root.add(roundPortal);
     registerTarget(roundPortal, {
-      id: `ROOM_DOOR_${door.id}`,
+      id: targetId,
       kind: 'room-door',
       doorId: door.id,
       roomId: door.destination,
@@ -1168,16 +1160,17 @@ export function buildProceduralRoom(opts: {
 
   choices.forEach((c) => {
     const btnMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.88, 0.38, 0.22),
+      new THREE.CylinderGeometry(0.32, 0.36, 0.12, 8),
       new THREE.MeshStandardMaterial({
         color: c.color,
-        roughness: 0.2,
-        metalness: 0.8,
+        roughness: 0.18,
+        metalness: 0.84,
         emissive: c.color,
-        emissiveIntensity: 0.42,
+        emissiveIntensity: 0.44,
       })
     );
-    btnMesh.position.set(c.x, 0.58, 0.82);
+    btnMesh.rotation.x = Math.PI * 0.34;
+    btnMesh.position.set(c.x, 0.62, 0.85);
     mirrorGroup.add(btnMesh);
 
     registerTarget(btnMesh, {
@@ -1222,11 +1215,14 @@ export function buildProceduralRoom(opts: {
   root.add(mirrorGroup);
 
   // 14. Return to Sector Corridor Floating Stargate Portal on South Wall (Zero rectangular doors!)
+  roomTetherPositions.push({ x: 0, z: halfD - 0.2 });
+  const returnTargetId = `ROOM_SOUTH_EXIT_${manifest.id}`;
   const returnGroup = buildRoundPortalNode({
     x: 0,
     y: 2.2,
     z: halfD - 0.2,
     rotY: Math.PI,
+    targetId: returnTargetId,
     node: {
       id: 'CORRIDOR',
       symbol: '↺',
@@ -1245,7 +1241,7 @@ export function buildProceduralRoom(opts: {
   });
   root.add(returnGroup);
   registerTarget(returnGroup, {
-    id: `ROOM_SOUTH_EXIT_${manifest.id}`,
+    id: returnTargetId,
     kind: 'room-door',
     roomId: 'CORRIDOR',
     title: `↺ RETURN TO SECTOR ROOM ${state.segmentIndex}`,
@@ -1254,9 +1250,21 @@ export function buildProceduralRoom(opts: {
     subtitleRu: 'Leave Room & Stop Track',
   });
 
+  buildPortalFloorTetherHalos(root, roomTetherPositions, accentHex, 0.26);
+
   // Animated update loop for central machinery (gentle, tranquil, comfortable rotation)
   let animTime = 0;
   const update = (dt: number) => {
+    animTime += dt;
+    if (hiddenPortalGates.length > 0) {
+      const liveDiscoveries = hubPlayerState.getState().discoveries;
+      for (const gate of hiddenPortalGates) {
+        const shouldReveal = liveDiscoveries.includes(gate.reqKey);
+        if (gate.group.visible !== shouldReveal) {
+          gate.group.visible = shouldReveal;
+        }
+      }
+    }
     const centralMachineryGroup = root.getObjectByName('room_central_machinery');
     if (centralMachineryGroup) {
       const gyroAssembly = centralMachineryGroup.getObjectByName('kinetic_gyro_assembly');

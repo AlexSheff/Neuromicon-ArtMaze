@@ -105,12 +105,18 @@ function createSoftCircleTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-let sharedCircleTex: THREE.CanvasTexture | null = null;
-function getSharedTexture(): THREE.CanvasTexture {
-  if (!sharedCircleTex && typeof document !== 'undefined') {
-    sharedCircleTex = createSoftCircleTexture();
+let sharedCircleTex: THREE.Texture | null = null;
+function getSharedTexture(): THREE.Texture {
+  if (!sharedCircleTex) {
+    if (typeof document !== 'undefined') {
+      sharedCircleTex = createSoftCircleTexture();
+    } else {
+      const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      tex.needsUpdate = true;
+      sharedCircleTex = tex;
+    }
   }
-  return sharedCircleTex!;
+  return sharedCircleTex;
 }
 
 export class GpuParticleSystem {

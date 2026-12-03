@@ -2,6 +2,11 @@ import * as THREE from 'three';
 
 /** A soft circular sprite for point-based distant dust; avoids square pixel particles. */
 export function createSoftParticleTexture(): THREE.CanvasTexture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    tex.needsUpdate = true;
+    return tex as unknown as THREE.CanvasTexture;
+  }
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 64;
