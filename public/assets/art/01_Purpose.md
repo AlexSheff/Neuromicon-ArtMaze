@@ -1,4 +1,4 @@
-﻿**Essay 01 - Why am I here?
+**Essay 01 - Why am I here?
 
 
 Breathe.

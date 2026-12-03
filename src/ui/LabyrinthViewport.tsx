@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import essay01PurposeRaw from '../../content/art/01_Purpose.md?raw';
 import { SpatialInteractiveTarget } from '../corridor/corridorBuilder';
 import { HubEngine, HubRenderTelemetry } from '../engine/hubEngine';
 import { InputController } from '../engine/input/inputController';
@@ -10,8 +9,59 @@ import { onboardingFSM } from '../onboarding/onboardingFSM';
 import { OnboardingVisualState } from '../onboarding/types';
 import { spatialAudioSystem } from '../systems/audio/spatialAudioSystem';
 import { HubPlayerState, hubPlayerState } from '../state/playerState';
+import { RoomV1Manifest } from '../room-sdk';
 import { PlayerState } from '../types/artmaze';
 import { getRoomV1Manifest } from '../world/roomStreamer';
+
+const BUNDLED_ESSAYS_GLOB = import.meta.glob('../../content/art/*.md', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+
+const BUNDLED_ESSAYS_BY_FILE: Record<string, string> = Object.fromEntries(
+  Object.entries(BUNDLED_ESSAYS_GLOB).map(([fullPath, raw]) => {
+    const fileName = fullPath.split('/').pop() || fullPath;
+    return [fileName, raw];
+  })
+);
+
+function getBundledEssayRaw(essayUrl?: string): string | null {
+  if (!essayUrl) return null;
+  const fileName = essayUrl.split('/').pop()?.split('?')[0];
+  if (!fileName) return null;
+  return BUNDLED_ESSAYS_BY_FILE[fileName] ?? null;
+}
+
+function sanitizeEnglishEssay(raw: string): string {
+  return raw
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/^```[^\n]*$/gm, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/^\s*---+\s*$/gm, '· · ·')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/\*\*/g, '')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function buildEnglishArtworkText(manifest: RoomV1Manifest): string {
+  const parts: string[] = [];
+  const heading = manifest.artwork?.title || manifest.identity.name;
+  if (heading) parts.push(heading);
+  if (manifest.identity.description) {
+    parts.push('', manifest.identity.description);
+  }
+  if (manifest.quest?.question) {
+    parts.push('', `Question: ${manifest.quest.question}`);
+  }
+  if (manifest.quest?.objective) {
+    parts.push(`Contemplation: ${manifest.quest.objective}`);
+  }
+  return parts.join('\n').trim();
+}
 
 interface LabyrinthViewportProps {
   lang?: 'en' | 'ru';
@@ -70,7 +120,9 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
     useState<ActiveContextualDrawer>('none');
   const [inspectedArtRoomId, setInspectedArtRoomId] =
     useState<string>('ROOM_001');
-  const [essayText, setEssayText] = useState<string>(essay01PurposeRaw);
+  const [essayText, setEssayText] = useState<string>(() =>
+    sanitizeEnglishEssay(BUNDLED_ESSAYS_BY_FILE['01_Purpose.md'] ?? '')
+  );
   const [zoomActive, setZoomActive] = useState<boolean>(false);
   const [xrActive, setXrActive] = useState<boolean>(() =>
     webxrManager.isSessionActive()
@@ -89,6 +141,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
   } | null>(null);
 
   const hoveredRef = useRef<SpatialInteractiveTarget | null>(null);
+  const essayRequestIdRef = useRef<number>(0);
   const executeSpatialActionRef = useRef<
     (target: SpatialInteractiveTarget) => void
   >(() => {});
@@ -405,20 +458,44 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       if (st.location === 'room' && st.currentRoomId) {
         hubPlayerState.markQuestCompleted(st.currentRoomId);
       }
-      if (artRoomId === 'ROOM_001') {
-        setEssayText(essay01PurposeRaw);
-      }
-      if (manifest.artwork?.essayUrl) {
-        void fetch(manifest.artwork.essayUrl)
-          .then((res) => (res.ok ? res.text() : ''))
-          .then((txt) => {
-            if (txt.trim().length > 0) {
-              setEssayText(txt);
-            }
-          })
-          .catch(() => {
-            // Keep local fallback essay
-          });
+
+      const reqId = ++essayRequestIdRef.current;
+      const bundledRaw =
+        getBundledEssayRaw(manifest.artwork?.essayUrl) ??
+        (artRoomId === 'ROOM_001'
+          ? BUNDLED_ESSAYS_BY_FILE['01_Purpose.md'] ?? null
+          : null);
+
+      if (bundledRaw) {
+        setEssayText(sanitizeEnglishEssay(bundledRaw));
+      } else {
+        setEssayText(buildEnglishArtworkText(manifest));
+        if (manifest.artwork?.essayUrl) {
+          void fetch(manifest.artwork.essayUrl)
+            .then(async (res) => {
+              if (!res.ok) return '';
+              const contentType = (
+                res.headers.get('content-type') || ''
+              ).toLowerCase();
+              if (contentType.includes('text/html')) return '';
+              return res.text();
+            })
+            .then((txt) => {
+              if (essayRequestIdRef.current !== reqId) return;
+              const trimmed = txt.trim();
+              if (
+                trimmed.length > 0 &&
+                !trimmed.startsWith('<!') &&
+                !/<(html|head|body|script)[\s>]/i.test(trimmed) &&
+                !/[А-Яа-яЁё]/.test(trimmed)
+              ) {
+                setEssayText(sanitizeEnglishEssay(trimmed));
+              }
+            })
+            .catch(() => {
+              // Keep English fallback text already set above
+            });
+        }
       }
     }
   };
@@ -1312,7 +1389,10 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
                 </div>
               )}
 
-              <div className="p-3.5 rounded bg-white/5 border border-white/10 whitespace-pre-wrap leading-relaxed text-[#f3ede2] font-sans text-xs max-h-72 overflow-y-auto">
+              <div
+                lang="en"
+                className="p-3.5 rounded bg-white/5 border border-white/10 whitespace-pre-wrap leading-relaxed text-[#f3ede2] font-sans text-xs"
+              >
                 {essayText}
               </div>
             </div>

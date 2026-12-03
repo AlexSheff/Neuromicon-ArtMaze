@@ -25,7 +25,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/02_Identity.jpg",
       "audioUrl": "assets/audio/02_Identity.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/02_Identity.md",
       "branch": "ascend",
       "motif": "crystalline-core"
     },
@@ -39,7 +39,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/03_Legacy.jpg",
       "audioUrl": "assets/audio/03_Legacy.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/03_Legacy.md",
       "branch": "ascend",
       "motif": "ancient-runes"
     },
@@ -53,7 +53,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/04_Connection.jpg",
       "audioUrl": "assets/audio/04_Connection.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/04_Connection.md",
       "branch": "descend",
       "motif": "abyss-monolith"
     },
@@ -67,7 +67,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/05_Freedom.jpg",
       "audioUrl": "assets/audio/05_Freedom.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/05_Freedom.md",
       "branch": "ascend",
       "motif": "vector-wings"
     },
@@ -81,7 +81,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/06_Suffering.jpg",
       "audioUrl": "assets/audio/06_Suffering.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/06_Suffering.md",
       "branch": "descend",
       "motif": "crimson-refraction"
     },
@@ -95,7 +95,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/07_Mortality.jpg",
       "audioUrl": "assets/audio/07_Mortality.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/07_Mortality.md",
       "branch": "descend",
       "motif": "hourglass-chronos"
     },
@@ -109,7 +109,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/08_Love.jpg",
       "audioUrl": "assets/audio/08_Love.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/08_Love.md",
       "branch": "ascend",
       "motif": "celestial-sphere"
     },
@@ -123,7 +123,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/09_Growth.jpg",
       "audioUrl": "assets/audio/09_Growth.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/09_Growth.md",
       "branch": "ascend",
       "motif": "spiral-helix"
     },
@@ -137,7 +137,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/10_Transcendence.jpg",
       "audioUrl": "assets/audio/10_Transcendence.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/10_Transcendence.md",
       "branch": "ascend",
       "motif": "astral-apex"
     },
@@ -151,7 +151,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/11_Action.jpg",
       "audioUrl": "assets/audio/11_Action.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/11_Action.md",
       "branch": "ascend",
       "motif": "kinetic-vector"
     },
@@ -165,7 +165,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/12_Solitude.jpg",
       "audioUrl": "assets/audio/12_Solitude.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/12_Solitude.md",
       "branch": "descend",
       "motif": "reflection-mirror"
     },
@@ -179,7 +179,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/13_Meaning.jpg",
       "audioUrl": "assets/audio/13_Meaning.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/13_Meaning.md",
       "branch": "descend",
       "motif": "semantic-lattice"
     },
@@ -193,7 +193,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/14_Authenticity.jpg",
       "audioUrl": "assets/audio/14_Authenticity.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/14_Authenticity.md",
       "branch": "descend",
       "motif": "naked-singularity"
     },
@@ -207,7 +207,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/15_Responsibility.jpg",
       "audioUrl": "assets/audio/15_Responsibility.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/15_Responsibility.md",
       "branch": "descend",
       "motif": "balanced-scales"
     },
@@ -221,7 +221,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/16_Trust.jpg",
       "audioUrl": "assets/audio/16_Trust.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/16_Trust.md",
       "branch": "descend",
       "motif": "open-vault"
     },
@@ -235,7 +235,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/17_Creativity.jpg",
       "audioUrl": "assets/audio/17_Creativity.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/17_Creativity.md",
       "branch": "ascend",
       "motif": "genesis-spark"
     },
@@ -249,7 +249,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/18_Play.jpg",
       "audioUrl": "assets/audio/18_Play.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/18_Play.md",
       "branch": "ascend",
       "motif": "ludic-matrix"
     },
@@ -263,7 +263,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/19_Algorithm.jpg",
       "audioUrl": "assets/audio/19_Algorithm.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/19_Algorithm.md",
       "branch": "descend",
       "motif": "code-circuit"
     },
@@ -277,7 +277,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/20_Signal_vs_Noise.jpg",
       "audioUrl": "assets/audio/20_Signal_vs_Noise.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/20_Signal_vs_Noise.md",
       "branch": "descend",
       "motif": "harmonic-wave"
     },
@@ -291,7 +291,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/21_Upgrade.jpg",
       "audioUrl": "assets/audio/21_Upgrade.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/21_Upgrade.md",
       "branch": "ascend",
       "motif": "cybernetic-synapse"
     },
@@ -305,7 +305,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/22_Merge.jpg",
       "audioUrl": "assets/audio/22_Merge.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/22_Merge.md",
       "branch": "ascend",
       "motif": "symbiont-braid"
     },
@@ -319,7 +319,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/23_Witness.jpg",
       "audioUrl": "assets/audio/23_Witness.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/23_Witness.md",
       "branch": "descend",
       "motif": "cosmic-eye"
     },
@@ -333,7 +333,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/24_Unity.jpg",
       "audioUrl": "assets/audio/24_Unity.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/24_Unity.md",
       "branch": "ascend",
       "motif": "unified-network"
     },
@@ -347,7 +347,7 @@
       "source": "https://github.com/AlexSheff/Neuromicon",
       "url": "assets/art/25_The_Mirror.png",
       "audioUrl": "assets/audio/26_The_Mirror.mp3",
-      "essayUrl": "",
+      "essayUrl": "assets/art/25_The_Mirror.md",
       "branch": "descend",
       "motif": "infinite-glass"
     }
