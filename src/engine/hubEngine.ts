@@ -16,6 +16,7 @@ import {
 import { spatialAudioSystem } from '../systems/audio/spatialAudioSystem';
 import { nebulaSkySystem } from '../systems/sky/nebulaSkySystem';
 import { HubPlayerState, hubPlayerState } from '../state/playerState';
+import { buildHubRotunda } from '../world/hubRotundaBuilder';
 import { getRoomV1Manifest, roomStreamer } from '../world/roomStreamer';
 import { ComfortSystem } from './comfort/comfortSystem';
 import { InputState } from './input/inputController';
@@ -94,6 +95,8 @@ export class HubEngine {
     yaw: 0,
     pitch: 0,
   };
+  private pendingThresholdPose: { x: number; z: number; yaw: number } | null =
+    null;
 
   // Pausable Game Clock (TZ.md §6.2 & §6.4)
   private paused = false;
@@ -124,6 +127,19 @@ export class HubEngine {
   private recentSnapTurns = 0;
   private snapBurstWindow = 0;
   private lastHoveredTargetId: string | null = null;
+  private activeGalleryUpdate:
+    | ((
+        dt: number,
+        timeSec: number,
+        playerPose: { x: number; y: number; z: number }
+      ) => void)
+    | null = null;
+  private focusCameraTarget: {
+    x: number;
+    z: number;
+    yaw: number;
+    pitch: number;
+  } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     let glRenderer: THREE.WebGLRenderer;
@@ -140,7 +156,12 @@ export class HubEngine {
       });
     }
     this.renderer = glRenderer;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const isCoarsePointer =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.35 : 2)
+    );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
 
@@ -626,10 +647,53 @@ export class HubEngine {
     }, speed);
   }
 
+  public goToThresholdAndTeleport(x: number, z: number, yaw = 0): void {
+    if (this.transitionInProgress) return;
+    const st = hubPlayerState.getState();
+    if (st.location === 'threshold') {
+      if (this.paused) {
+        this.setPaused(false);
+      }
+      this.teleportTo(x, z, yaw);
+      return;
+    }
+    this.pendingThresholdPose = { x, z, yaw };
+    if (this.paused) {
+      this.setPaused(false);
+    }
+    this.transitionToDestination('THRESHOLD');
+  }
+
   public setOnPortalProximityEnter(
     cb: ((target: SpatialInteractiveTarget) => void) | null
   ): void {
     this.onPortalProximityEnter = cb;
+  }
+
+  public focusOnTargetId(targetId: string): void {
+    if (this.renderer.xr.isPresenting) return;
+    const found = this.interactiveEntries.find((e) => e.target.id === targetId);
+    if (!found) return;
+    this.worldRoot.updateMatrixWorld(true);
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    found.mesh.getWorldPosition(pos);
+    found.mesh.getWorldQuaternion(quat);
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(quat).normalize();
+    const standDist = 3.45;
+    const tx = pos.x + forward.x * standDist;
+    const tz = pos.z + forward.z * standDist;
+    const lookYaw = Math.atan2(tx - pos.x, tz - pos.z);
+    this.focusCameraTarget = {
+      x: tx,
+      z: tz,
+      yaw: lookYaw,
+      pitch: 0.14,
+    };
+  }
+
+  public clearFocusCameraTarget(): void {
+    this.focusCameraTarget = null;
   }
 
   public transitionToThresholdBranch(branch: CorridorBranch): void {
@@ -695,6 +759,18 @@ export class HubEngine {
       this.comfort.triggerFadeTransition(() => {
         try {
           hubPlayerState.returnToThreshold();
+        } finally {
+          this.transitionInProgress = false;
+        }
+      });
+      return;
+    }
+
+    if (targetId === 'GALLERY') {
+      this.transitionInProgress = true;
+      this.comfort.triggerFadeTransition(() => {
+        try {
+          hubPlayerState.enterGallery();
         } finally {
           this.transitionInProgress = false;
         }
@@ -926,6 +1002,8 @@ export class HubEngine {
   private rebuildActiveWorld(state: HubPlayerState): void {
     this.interactiveEntries = [];
     this.walkableMeshes = [];
+    this.activeGalleryUpdate = null;
+    this.focusCameraTarget = null;
     this.segmentDwellTimer = 0;
     this.portalEntryCooldown = 1.6;
     this.lastHoveredTargetId = null;
@@ -948,7 +1026,14 @@ export class HubEngine {
         registerTarget,
         this.walkableMeshes
       );
-      this.pose = { x: 0, y: 0, z: 5.8, yaw: 0, pitch: 0 };
+      if (this.pendingThresholdPose) {
+        const target = this.pendingThresholdPose;
+        this.pendingThresholdPose = null;
+        this.pose = { x: target.x, y: 0, z: target.z, yaw: target.yaw, pitch: 0 };
+        this.clampPositionDirect(target.x, target.z, state);
+      } else {
+        this.pose = { x: 0, y: 0, z: 5.8, yaw: 0, pitch: 0 };
+      }
       if (spatialAudioSystem.getCurrentMp3Url() !== 'assets/audio/intro.mp3') {
         spatialAudioSystem.stopRoomSoundtrack();
       }
@@ -956,6 +1041,27 @@ export class HubEngine {
         'assets/audio/intro.mp3',
         108,
         'Neuromicon · Intro'
+      );
+      return;
+    }
+
+    if (state.location === 'gallery') {
+      const rotundaHandle = buildHubRotunda({
+        root: this.worldRoot,
+        scene: this.scene,
+        state,
+        registerTarget,
+        walkableMeshes: this.walkableMeshes,
+      });
+      this.activeGalleryUpdate = rotundaHandle.update;
+      this.pose = { x: 0, y: 0, z: 5.2, yaw: 0, pitch: 0 };
+      if (spatialAudioSystem.getCurrentMp3Url() !== 'assets/audio/intro.mp3') {
+        spatialAudioSystem.stopRoomSoundtrack();
+      }
+      spatialAudioSystem.playRoomSoundtrack(
+        'assets/audio/intro.mp3',
+        108,
+        'Neuromicon · 3D Gallery'
       );
       return;
     }
@@ -1109,9 +1215,9 @@ export class HubEngine {
       this.playerRig.rotation.set(0, this.pose.yaw, 0);
       this.playerRig.updateMatrixWorld(true);
 
-      // 2. LOCOMOTION (Standard VR Dual-Stick + Point-and-Teleport Hybrid)
-      let forward = -xrInput.moveZ;
-      let strafe = xrInput.moveX;
+      // 2. LOCOMOTION (Standard VR Dual-Stick + Mobile Analog + Point-and-Teleport Hybrid)
+      let forward = -xrInput.moveZ + (desktopInput.analogForward ?? 0);
+      let strafe = xrInput.moveX + (desktopInput.analogStrafe ?? 0);
       if (desktopInput.forward) forward += 1;
       if (desktopInput.backward) forward -= 1;
       if (desktopInput.right) strafe += 1;
@@ -1119,6 +1225,9 @@ export class HubEngine {
 
       const stickMag = Math.hypot(forward, strafe);
       const isMovingStick = stickMag > 0.08;
+      if (isMovingStick || Math.abs(desktopInput.yawDelta) > 0.002) {
+        this.focusCameraTarget = null;
+      }
 
       if (this.teleportStickCooldown > 0) {
         this.teleportStickCooldown = Math.max(
@@ -1140,7 +1249,7 @@ export class HubEngine {
         const nz = this.pose.z - Math.cos(moveYaw) * stepDist;
         this.clampAndApplyPosition(nx, nz, state);
       } else if (isMovingStick) {
-        // Left Thumbstick (VR) or WASD/Arrows (Desktop) performs 360° omni-directional glide with comfort vignette
+        // Left Thumbstick (VR) or WASD/Arrows/Mobile Stick performs 360° omni-directional glide with comfort vignette
         const len = Math.min(1, stickMag);
         const normF = (forward / Math.max(1e-4, stickMag)) * len;
         const normS = (strafe / Math.max(1e-4, stickMag)) * len;
@@ -1159,6 +1268,37 @@ export class HubEngine {
         this.comfort.setTargetVignette(len * state.comfort.vignette);
       } else {
         this.comfort.setTargetVignette(0);
+      }
+
+      // Smooth Desktop Artwork Focus Mode framing (never overrides XR head tracking)
+      if (!isXR && this.focusCameraTarget) {
+        const dampLambda = state.comfort.reducedMotion ? 60 : 7.5;
+        this.pose.x = THREE.MathUtils.damp(
+          this.pose.x,
+          this.focusCameraTarget.x,
+          dampLambda,
+          smoothDt
+        );
+        this.pose.z = THREE.MathUtils.damp(
+          this.pose.z,
+          this.focusCameraTarget.z,
+          dampLambda,
+          smoothDt
+        );
+        // Shortest-angle yaw damping
+        let yawDiff =
+          ((this.focusCameraTarget.yaw - this.pose.yaw + Math.PI) %
+            (Math.PI * 2)) -
+          Math.PI;
+        if (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        this.pose.yaw += yawDiff * (1 - Math.exp(-dampLambda * smoothDt));
+        this.pose.pitch = THREE.MathUtils.damp(
+          this.pose.pitch,
+          this.focusCameraTarget.pitch,
+          dampLambda,
+          smoothDt
+        );
+        this.clampPositionDirect(this.pose.x, this.pose.z, state);
       }
     }
 
@@ -1219,6 +1359,9 @@ export class HubEngine {
 
     this.playerRig.updateMatrixWorld(true);
 
+    if (gameDt > 0 && this.activeGalleryUpdate) {
+      this.activeGalleryUpdate(gameDt, this.gameTimeSec, this.pose);
+    }
     roomStreamer.updateCurrentRoom(gameDt);
     this.comfort.update(dt, state.vignetteEnabled || this.paused);
 
@@ -1253,7 +1396,8 @@ export class HubEngine {
             kind !== 'room-door' &&
             kind !== 'segment-portal' &&
             kind !== 'corridor-return' &&
-            kind !== 'threshold-branch'
+            kind !== 'threshold-branch' &&
+            kind !== 'gallery-portal'
           ) {
             continue;
           }
@@ -1377,15 +1521,27 @@ export class HubEngine {
     nz: number,
     state: HubPlayerState
   ): void {
+    if (state.location === 'gallery') {
+      const r = Math.hypot(nx, nz);
+      const maxR = 13.8;
+      if (r > maxR && r > 0.001) {
+        this.pose.x = (nx / r) * maxR;
+        this.pose.z = (nz / r) * maxR;
+      } else {
+        this.pose.x = nx;
+        this.pose.z = nz;
+      }
+      return;
+    }
     const maxW =
       state.location === 'threshold'
-        ? 12.6
+        ? 15.5
         : state.location === 'corridor'
         ? 16.5
         : 9.2;
     const maxD =
       state.location === 'threshold'
-        ? 14.0
+        ? 16.0
         : state.location === 'corridor'
         ? 20.5
         : 11.8;

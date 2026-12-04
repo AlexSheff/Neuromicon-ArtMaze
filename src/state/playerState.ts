@@ -32,7 +32,7 @@ function resolveRoomSectorMeta(
   return null;
 }
 
-export type HubLocation = 'threshold' | 'corridor' | 'room' | 'void';
+export type HubLocation = 'threshold' | 'corridor' | 'gallery' | 'room' | 'void';
 
 export interface RadioMessage {
   author: string;
@@ -83,6 +83,16 @@ export interface HubPlayerState {
   snapTurnDegrees: 30 | 45;
   vignetteEnabled: boolean;
   radioChannels: Record<string, RadioMessage[]>;
+  travelerCallsign?: string;
+  travelerState?: string;
+  locale: 'en' | 'ru';
+  inspectedArtworks: string[];
+  heardTracks: string[];
+  inspectedObjects: string[];
+  nodeReflections?: Record<
+    string,
+    { answer: string; declaredValue?: string; at: number }
+  >;
 }
 
 const STORAGE_KEY = 'neuromicon_artmaze_protocol_state_v4';
@@ -147,6 +157,13 @@ function createDefaultState(): HubPlayerState {
         },
       ],
     },
+    travelerCallsign: '',
+    travelerState: '',
+    locale: 'en',
+    inspectedArtworks: [],
+    heardTracks: [],
+    inspectedObjects: [],
+    nodeReflections: {},
   };
 }
 
@@ -263,6 +280,14 @@ function syncDerivedFields(state: HubPlayerState): HubPlayerState {
     snapTurnDegrees: state.comfort.snap,
     vignetteEnabled: state.comfort.vignette > 0,
     audio: normalizeAudioState(state.audio),
+    locale: state.locale === 'ru' ? 'ru' : 'en',
+    inspectedArtworks: Array.isArray(state.inspectedArtworks)
+      ? state.inspectedArtworks
+      : [],
+    heardTracks: Array.isArray(state.heardTracks) ? state.heardTracks : [],
+    inspectedObjects: Array.isArray(state.inspectedObjects)
+      ? state.inspectedObjects
+      : [],
   };
 }
 
@@ -344,6 +369,13 @@ class HubPlayerStateStore {
       completedRooms: [...this.state.completedRooms],
       identityChoices: { ...this.state.identityChoices },
       radioChannels: { ...this.state.radioChannels },
+      travelerCallsign: this.state.travelerCallsign ?? '',
+      travelerState: this.state.travelerState ?? '',
+      locale: this.state.locale === 'ru' ? 'ru' : 'en',
+      inspectedArtworks: [...(this.state.inspectedArtworks ?? [])],
+      heardTracks: [...(this.state.heardTracks ?? [])],
+      inspectedObjects: [...(this.state.inspectedObjects ?? [])],
+      nodeReflections: { ...(this.state.nodeReflections ?? {}) },
     };
   }
 
@@ -445,6 +477,59 @@ class HubPlayerStateStore {
     this.notifyAndDebounceSave();
   }
 
+  public enterGallery(): void {
+    const prevStep = this.state.onboarding.currentStep;
+    this.state.location = 'gallery';
+    this.state.currentRoomId = null;
+    if (!this.state.onboarding.completedSteps.includes('COMMITTED')) {
+      this.state.onboarding.completedSteps.push('COMMITTED');
+    }
+    this.state.onboarding.currentStep = 'COMMITTED';
+    this.notifyAndDebounceSave();
+    if (prevStep !== 'COMMITTED') {
+      eventBus.emit('onboarding:step', { from: prevStep, to: 'COMMITTED' });
+    }
+  }
+
+  public setLocale(locale: 'en' | 'ru'): void {
+    if (this.state.locale === locale) return;
+    this.state.locale = locale;
+    this.notifyAndDebounceSave();
+  }
+
+  public recordArtworkViewed(roomId: string): void {
+    if (!roomId) return;
+    if (!Array.isArray(this.state.inspectedArtworks)) {
+      this.state.inspectedArtworks = [];
+    }
+    if (!this.state.inspectedArtworks.includes(roomId)) {
+      this.state.inspectedArtworks.push(roomId);
+      this.notifyAndDebounceSave();
+    }
+  }
+
+  public recordTrackHeard(trackKey: string): void {
+    if (!trackKey) return;
+    if (!Array.isArray(this.state.heardTracks)) {
+      this.state.heardTracks = [];
+    }
+    if (!this.state.heardTracks.includes(trackKey)) {
+      this.state.heardTracks.push(trackKey);
+      this.notifyAndDebounceSave();
+    }
+  }
+
+  public recordObjectInspected(roomId: string, objectId: string): void {
+    const key = `${roomId}:${objectId}`;
+    if (!Array.isArray(this.state.inspectedObjects)) {
+      this.state.inspectedObjects = [];
+    }
+    if (!this.state.inspectedObjects.includes(key)) {
+      this.state.inspectedObjects.push(key);
+      this.notifyAndDebounceSave();
+    }
+  }
+
   public setCorridorSegment(branch: CorridorBranch, segment: 1 | 2 | 3): void {
     const prevStep = this.state.onboarding.currentStep;
     if (!this.state.path) {
@@ -541,6 +626,41 @@ class HubPlayerStateStore {
       this.notifyAndDebounceSave();
       eventBus.emit('codex:unlocked', { entryId: key });
     }
+  }
+
+  public setTravelerIdentity(callsign: string, presentState: string): void {
+    this.state.travelerCallsign = callsign.trim().slice(0, 48);
+    this.state.travelerState = presentState.trim().slice(0, 64);
+    this.notifyAndDebounceSave();
+  }
+
+  public resetTravelerIdentity(): void {
+    this.state.travelerCallsign = '';
+    this.state.travelerState = '';
+    this.notifyAndDebounceSave();
+  }
+
+  public recordNodeReflection(
+    roomId: string,
+    answer: string,
+    declaredValue?: string
+  ): void {
+    const cleanAnswer = answer.trim().slice(0, 600);
+    if (!cleanAnswer) return;
+    if (!this.state.nodeReflections) {
+      this.state.nodeReflections = {};
+    }
+    this.state.nodeReflections[roomId] = {
+      answer: cleanAnswer,
+      declaredValue: declaredValue?.trim().slice(0, 32) || undefined,
+      at: Date.now(),
+    };
+    const prev = this.state.visited[roomId];
+    this.state.visited[roomId] = {
+      at: prev?.at ?? Date.now(),
+      completed: true,
+    };
+    this.notifyAndDebounceSave();
   }
 
   public setSeatedPosture(seated: boolean): void {

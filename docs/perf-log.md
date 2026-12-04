@@ -38,3 +38,19 @@
 | `onboarding.glyph.interact` | `◈` / `◈` | 1 glyph | Confirms raycast focus on interactive world targets without imperative text. |
 | `onboarding.hint.engraving` | `"Choose the way."` / `«Выбери путь.»` | 3 words | Rung 3 hint-ladder inscription shown only if a player stands inactive for ≥ 45 seconds after light/audio cues (`8s`, `20s`). |
 | `onboarding.commit.memory` | `"It remembers you."` / `«Оно помнит тебя.»` | 3 words | Confirms that the chosen vertical branch (`ascend` or `descend`) is permanently written to persistent state. |
+
+---
+
+## 4. Measured Headless Chromium WebGL Verification (`2026-12-04`)
+
+> Measured in headless Chromium (`1280×800`, SwiftShader WebGL2) via `gl.drawElements`/`gl.drawArrays` instrumentation and Node `tests/room-validator.test.ts`. **Physical Meta Quest 2 hardware was not tested.**
+
+| Scene / Check | Measured Result | Budget | Status |
+|---|---|---|---|
+| **Threshold Atrium** | `50` draw calls / frame · `25,202` triangles | ≤ 150 draws · ≤ 100,000 tris | PASS |
+| **3D Exhibition Gallery (25 Artworks)** | `41–55` visible draw calls / frame · `6,172–7,552` visible triangles (frustum-culled from spawn) | ≤ 150 draws | PASS |
+| **Sector A Hall (`01–11`)** | `123` draw calls / frame · `54,036` triangles | ≤ 150 draws · ≤ 100,000 tris | PASS |
+| **Chamber `ROOM_001` (`Purpose` + Kinetic Sculpture + Sanctuary + Mirror)** | `87–105` draw calls / frame · `25,238–55,224` triangles | ≤ 150 draws · ≤ 100,000 tris | PASS |
+| **30-Transition GPU Leak Suite (`tests/room-validator.test.ts`)** | `30 / 30` cycles: `0` geometry delta, `0` texture delta, `0` material leaks | 0 leaks | PASS |
+| **Local Asset & Console Integrity** | `0` console/page errors, `0` failed local `/assets/*` requests, `1149` unique procedural rooms verified | 0 errors | PASS |
+

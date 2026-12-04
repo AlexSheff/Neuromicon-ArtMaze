@@ -1,85 +1,38 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { SpatialInteractiveTarget } from '../corridor/corridorBuilder';
+import {
+  NEUROMICON_NODE_BY_ROOM_ID,
+  THRESHOLD_SPATIAL_ZONES,
+  ThresholdSpatialZone,
+} from '../data/neuromiconCatalog';
 import { HubEngine, HubRenderTelemetry } from '../engine/hubEngine';
 import { InputController } from '../engine/input/inputController';
 import { webxrManager } from '../engine/xr/webxrManager';
-import { ControlRevealId, eventBus } from '../events/eventBus';
-import { t } from '../i18n/strings';
+import { eventBus } from '../events/eventBus';
+import { Locale, t } from '../i18n/strings';
 import { onboardingFSM } from '../onboarding/onboardingFSM';
 import { OnboardingVisualState } from '../onboarding/types';
-import { spatialAudioSystem } from '../systems/audio/spatialAudioSystem';
 import { HubPlayerState, hubPlayerState } from '../state/playerState';
-import { RoomV1Manifest } from '../room-sdk';
+import { spatialAudioSystem } from '../systems/audio/spatialAudioSystem';
 import { PlayerState } from '../types/artmaze';
 import { getRoomV1Manifest } from '../world/roomStreamer';
-
-const BUNDLED_ESSAYS_GLOB = import.meta.glob('../../content/art/*.md', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>;
-
-const BUNDLED_ESSAYS_BY_FILE: Record<string, string> = Object.fromEntries(
-  Object.entries(BUNDLED_ESSAYS_GLOB).map(([fullPath, raw]) => {
-    const fileName = fullPath.split('/').pop() || fullPath;
-    return [fileName, raw];
-  })
-);
-
-function getBundledEssayRaw(essayUrl?: string): string | null {
-  if (!essayUrl) return null;
-  const fileName = essayUrl.split('/').pop()?.split('?')[0];
-  if (!fileName) return null;
-  return BUNDLED_ESSAYS_BY_FILE[fileName] ?? null;
-}
-
-function sanitizeEnglishEssay(raw: string): string {
-  return raw
-    .replace(/^\uFEFF/, '')
-    .replace(/\r\n/g, '\n')
-    .replace(/^```[^\n]*$/gm, '')
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/^\s*---+\s*$/gm, '· · ·')
-    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
-    .replace(/\*\*/g, '')
-    .replace(/\*([^*\n]+)\*/g, '$1')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
-function buildEnglishArtworkText(manifest: RoomV1Manifest): string {
-  const parts: string[] = [];
-  const heading = manifest.artwork?.title || manifest.identity.name;
-  if (heading) parts.push(heading);
-  if (manifest.identity.description) {
-    parts.push('', manifest.identity.description);
-  }
-  if (manifest.quest?.question) {
-    parts.push('', `Question: ${manifest.quest.question}`);
-  }
-  if (manifest.quest?.objective) {
-    parts.push(`Contemplation: ${manifest.quest.objective}`);
-  }
-  return parts.join('\n').trim();
-}
+import {
+  ActiveObservatoryTab,
+  ChannelArchiveModal,
+} from './ChannelArchiveModal';
+import { QuestTheatreModal, TheatreMediaMode } from './QuestTheatreModal';
 
 interface LabyrinthViewportProps {
-  lang?: 'en' | 'ru';
+  lang?: Locale;
   playerState: PlayerState;
+  initialObservatoryTab?: ActiveObservatoryTab;
   onOpenStudioSection?: (
     section: 'protocol' | 'manifests' | 'registry' | 'validator'
   ) => void;
 }
 
-type ActiveContextualDrawer =
-  | 'none'
-  | 'codex'
-  | 'radio'
-  | 'comfort'
-  | 'audio'
-  | 'essay';
-
 export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
+  initialObservatoryTab = 'none',
   onOpenStudioSection,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -116,14 +69,14 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
     gameTimeSec: 0,
   });
   const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [activeDrawer, setActiveDrawer] =
-    useState<ActiveContextualDrawer>('none');
-  const [inspectedArtRoomId, setInspectedArtRoomId] =
-    useState<string>('ROOM_001');
-  const [essayText, setEssayText] = useState<string>(() =>
-    sanitizeEnglishEssay(BUNDLED_ESSAYS_BY_FILE['01_Purpose.md'] ?? '')
+  const [observatoryTab, setObservatoryTab] = useState<ActiveObservatoryTab>(
+    initialObservatoryTab
   );
-  const [zoomActive, setZoomActive] = useState<boolean>(false);
+  const [theatreVideoIndex, setTheatreVideoIndex] = useState<number | null>(
+    null
+  );
+  const [theatreMediaMode, setTheatreMediaMode] =
+    useState<TheatreMediaMode>('artwork-audio');
   const [xrActive, setXrActive] = useState<boolean>(() =>
     webxrManager.isSessionActive()
   );
@@ -131,20 +84,24 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
   const [webglError, setWebglError] = useState<string | null>(null);
   const [whisperText, setWhisperText] = useState<string | null>(null);
   const [captionText, setCaptionText] = useState<string | null>(null);
-  const [radioDraft, setRadioDraft] = useState<string>('');
-  const [leakResult, setLeakResult] = useState<{
-    iterations: number;
-    passed: boolean;
-    geometriesDelta: number;
-    texturesDelta: number;
-    materialLeaks: number;
-  } | null>(null);
+  const [isTouchViewport, setIsTouchViewport] = useState<boolean>(false);
+  const [stickKnob, setStickKnob] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const stickPointerIdRef = useRef<number | null>(null);
 
+  const observatoryTabRef = useRef<ActiveObservatoryTab>('none');
+  observatoryTabRef.current = observatoryTab;
+  const theatreVideoIndexRef = useRef<number | null>(null);
+  theatreVideoIndexRef.current = theatreVideoIndex;
   const hoveredRef = useRef<SpatialInteractiveTarget | null>(null);
-  const essayRequestIdRef = useRef<number>(0);
   const executeSpatialActionRef = useRef<
     (target: SpatialInteractiveTarget) => void
   >(() => {});
+
+  const loc: Locale = hubState.locale ?? 'en';
+  const isRu = loc === 'ru';
 
   useEffect(() => {
     void webxrManager.checkSupport().then((supported) => {
@@ -154,6 +111,23 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       setHubState(next);
     });
   }, []);
+
+  useEffect(() => {
+    const checkViewport = () => {
+      const coarse = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+      setIsTouchViewport(coarse || window.innerWidth < 768);
+    };
+    checkViewport();
+    window.addEventListener('resize', checkViewport);
+    return () => window.removeEventListener('resize', checkViewport);
+  }, []);
+
+  // Automatically log soundtrack heard when entering a chamber
+  useEffect(() => {
+    if (hubState.location === 'room' && hubState.currentRoomId) {
+      hubPlayerState.recordTrackHeard(hubState.currentRoomId);
+    }
+  }, [hubState.location, hubState.currentRoomId]);
 
   useEffect(() => {
     const unlockOnGesture = () => {
@@ -176,11 +150,9 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
         spatialAudioSystem.unlockAudioAndResume();
       }
     });
-    // Auto-pause when XR headset is removed or Quest system menu blurs session (TZ.md §6.3)
     const offBlur = webxrManager.onVisibilityBlurred(() => {
       engineRef.current?.setPaused(true);
     });
-    // Auto-pause when browser tab becomes hidden (TZ.md §6.3)
     const onDocVisibility = () => {
       if (document.visibilityState === 'hidden') {
         engineRef.current?.setPaused(true);
@@ -194,11 +166,11 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
     };
   }, []);
 
-  // Subscribe to EventBus for mythic commitment whisper & accessibility captions (§2.7, §2.8)
   useEffect(() => {
     const offStep = eventBus.on('onboarding:step', ({ to }) => {
       if (to === 'COMMITTED') {
-        setWhisperText(t('onboarding.commit.memory', 'en'));
+        const curLoc = hubPlayerState.getState().locale ?? 'en';
+        setWhisperText(t('onboarding.commit.memory', curLoc));
         window.setTimeout(() => setWhisperText(null), 4200);
       }
     });
@@ -206,7 +178,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
     const offCaption = eventBus.on('audio:caption', ({ textId }) => {
       const st = hubPlayerState.getState();
       if (!st.comfort.captions) return;
-      setCaptionText(t(textId, 'en'));
+      setCaptionText(t(textId, st.locale ?? 'en'));
       window.setTimeout(() => setCaptionText(null), 4500);
     });
 
@@ -216,13 +188,22 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
     };
   }, []);
 
-  // Desktop Hotkeys: P / Esc (Pause), M (Mute), [ / ] (Master Vol -/+ 5%), R (Codex), T (Radio), C (Zoom), Alt (Comfort), Z (Audio Mixer)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if (e.code === 'KeyP' || e.code === 'Escape') {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        if (theatreVideoIndexRef.current !== null) {
+          setTheatreVideoIndex(null);
+          engineRef.current?.clearFocusCameraTarget();
+        } else if (observatoryTabRef.current !== 'none') {
+          setObservatoryTab('none');
+        } else {
+          engineRef.current?.togglePause();
+        }
+      } else if (e.code === 'KeyP') {
         e.preventDefault();
         engineRef.current?.togglePause();
       } else if (e.code === 'KeyM') {
@@ -249,28 +230,32 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       } else if (e.code === 'KeyR') {
         e.preventDefault();
         hubPlayerState.revealControl('codex');
-        setActiveDrawer((prev) => (prev === 'codex' ? 'none' : 'codex'));
+        setObservatoryTab((prev) =>
+          prev === 'journal' ? 'none' : 'journal'
+        );
       } else if (e.code === 'KeyT') {
         e.preventDefault();
         hubPlayerState.revealControl('radio');
-        setActiveDrawer((prev) => (prev === 'radio' ? 'none' : 'radio'));
+        setObservatoryTab((prev) =>
+          prev === 'philosophy' ? 'none' : 'philosophy'
+        );
       } else if (e.code === 'KeyC') {
         e.preventDefault();
         hubPlayerState.revealControl('zoom');
         const eng = engineRef.current;
         if (eng) {
-          const next = !eng.isFovZoom();
-          eng.setFovZoom(next);
-          setZoomActive(next);
+          eng.setFovZoom(!eng.isFovZoom());
         }
       } else if (e.key === 'Alt') {
         e.preventDefault();
         hubPlayerState.revealControl('comfort');
-        setActiveDrawer((prev) => (prev === 'comfort' ? 'none' : 'comfort'));
+        setObservatoryTab((prev) =>
+          prev === 'comfort' ? 'none' : 'comfort'
+        );
       } else if (e.code === 'KeyZ') {
         e.preventDefault();
         hubPlayerState.revealControl('audio');
-        setActiveDrawer((prev) => (prev === 'audio' ? 'none' : 'audio'));
+        setObservatoryTab((prev) => (prev === 'audio' ? 'none' : 'audio'));
       }
     };
 
@@ -282,7 +267,6 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
     const eng = engineRef.current;
     const st = hubPlayerState.getState();
 
-    // 0. World-Locked 3D VR Pause & Volume Mixer Panel Actions (TZ.md §5.2 & §6.1)
     if (target.kind === 'pause-action' && target.pauseAction) {
       const act = target.pauseAction;
       if (act === 'resume') {
@@ -325,21 +309,19 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
         eng?.transitionToDestination('CORRIDOR');
       } else if (act === 'open-codex') {
         eng?.setPaused(false);
-        setActiveDrawer('codex');
+        setObservatoryTab('journal');
       }
       return;
     }
 
     if (eng?.isPaused()) return;
 
-    // 1. Onboarding Central Pedestal (§2.2 Beat 25–45 s)
     if (target.kind === 'onboarding-pedestal') {
       spatialAudioSystem.triggerChime(392);
       onboardingFSM.notifyPedestalInteracted();
       return;
     }
 
-    // 2. Diegetic Comfort Calibration Marks (§2.4 Seated vs Standing)
     if (target.kind === 'comfort-posture') {
       const isSeated = Boolean(target.seatedChoice);
       spatialAudioSystem.triggerChime(isSeated ? 330 : 440);
@@ -347,7 +329,6 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
 
-    // 3. In-World Physical Locomotion Switch unlocked after 5 teleports (§2.4)
     if (target.kind === 'locomotion-switch') {
       const nextMode =
         st.comfort.locomotion === 'teleport' ? 'smooth' : 'teleport';
@@ -356,7 +337,6 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
 
-    // 4. Threshold Branch Choice (Ascent / Descent)
     if (target.kind === 'threshold-branch' && target.branch) {
       const chosen = target.branch;
       spatialAudioSystem.triggerChime(chosen === 'ascend' ? 523.25 : 293.66);
@@ -364,7 +344,6 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
 
-    // 5. Corridor Segment Portal
     if (target.kind === 'segment-portal' && target.branch && target.segment) {
       const b = target.branch;
       const s = target.segment;
@@ -373,14 +352,18 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
 
-    // 6. Return to Threshold Atrium
+    if (target.kind === 'gallery-portal') {
+      spatialAudioSystem.triggerChime(523.25);
+      eng?.transitionToDestination('GALLERY');
+      return;
+    }
+
     if (target.kind === 'corridor-return') {
       spatialAudioSystem.triggerChime(392);
       eng?.transitionToDestination('THRESHOLD');
       return;
     }
 
-    // 7. Corridor Portal -> Room or Designed Void Fallback (§7.2.3)
     if (target.kind === 'corridor-door' && target.roomId) {
       spatialAudioSystem.triggerChime(
         target.status === 'planned' ? 220 : 523.25
@@ -393,7 +376,6 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
 
-    // 8. Room Portal -> Next Room, Corridor, or Designed Void Fallback (§7.2.3)
     if (target.kind === 'room-door' && target.roomId) {
       spatialAudioSystem.triggerChime(
         target.status === 'planned' ? 220 : 587.33
@@ -404,7 +386,6 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
 
-    // 9. Room Object / Mirror Reflection Anomaly
     if (target.kind === 'room-object' && target.objectId) {
       const roomId = st.currentRoomId || 'ROOM_073';
       const manifest = getRoomV1Manifest(roomId);
@@ -413,6 +394,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       if (!objDef) return;
 
       spatialAudioSystem.triggerChime(objDef.onlyInMirror ? 659.25 : 440);
+      hubPlayerState.recordObjectInspected(roomId, objDef.id);
 
       if (objDef.onlyInMirror) {
         const discoveryKey = `${roomId}:interactReflection:${objDef.id}`;
@@ -430,7 +412,6 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
 
-    // 10. Mirror Choice (Accept / Reject / Back to Corridor)
     if (target.kind === 'room-mirror' && target.mirrorChoice) {
       const roomId = st.currentRoomId || 'ROOM_073';
       const choice = target.mirrorChoice;
@@ -446,56 +427,37 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
 
-    // 11. Artwork & Neuromicon Essay Inspection
+    if (target.kind === 'website-intro-cinema') {
+      spatialAudioSystem.triggerChime(523.25);
+      setTheatreMediaMode('youtube');
+      setTheatreVideoIndex(0);
+      return;
+    }
+    if (target.kind === 'website-music-sanctuary') {
+      spatialAudioSystem.triggerChime(440);
+      setObservatoryTab('music');
+      return;
+    }
+    if (
+      target.kind === 'website-philosophy-pillar' ||
+      target.kind === 'website-network-beacon'
+    ) {
+      spatialAudioSystem.triggerChime(493.88);
+      setObservatoryTab('philosophy');
+      return;
+    }
+
     if (target.kind === 'artwork') {
       spatialAudioSystem.triggerChime(493.88);
       hubPlayerState.revealControl('zoom');
       const artRoomId = target.roomId || st.currentRoomId || 'ROOM_001';
-      const manifest = getRoomV1Manifest(artRoomId);
-      if (!manifest) return;
-      setInspectedArtRoomId(artRoomId);
-      setActiveDrawer('essay');
+      hubPlayerState.recordArtworkViewed(artRoomId);
+      eng?.focusOnTargetId(target.id);
+      const nodeEntry = NEUROMICON_NODE_BY_ROOM_ID[artRoomId];
+      setTheatreMediaMode('artwork-audio');
+      setTheatreVideoIndex(nodeEntry ? nodeEntry.index : 1);
       if (st.location === 'room' && st.currentRoomId) {
         hubPlayerState.markQuestCompleted(st.currentRoomId);
-      }
-
-      const reqId = ++essayRequestIdRef.current;
-      const bundledRaw =
-        getBundledEssayRaw(manifest.artwork?.essayUrl) ??
-        (artRoomId === 'ROOM_001'
-          ? BUNDLED_ESSAYS_BY_FILE['01_Purpose.md'] ?? null
-          : null);
-
-      if (bundledRaw) {
-        setEssayText(sanitizeEnglishEssay(bundledRaw));
-      } else {
-        setEssayText(buildEnglishArtworkText(manifest));
-        if (manifest.artwork?.essayUrl) {
-          void fetch(manifest.artwork.essayUrl)
-            .then(async (res) => {
-              if (!res.ok) return '';
-              const contentType = (
-                res.headers.get('content-type') || ''
-              ).toLowerCase();
-              if (contentType.includes('text/html')) return '';
-              return res.text();
-            })
-            .then((txt) => {
-              if (essayRequestIdRef.current !== reqId) return;
-              const trimmed = txt.trim();
-              if (
-                trimmed.length > 0 &&
-                !trimmed.startsWith('<!') &&
-                !/<(html|head|body|script)[\s>]/i.test(trimmed) &&
-                !/[А-Яа-яЁё]/.test(trimmed)
-              ) {
-                setEssayText(sanitizeEnglishEssay(trimmed));
-              }
-            })
-            .catch(() => {
-              // Keep English fallback text already set above
-            });
-        }
       }
     }
   };
@@ -582,7 +544,10 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       if (!engine.isPaused() && xrInput.squeezeJustPressed) {
         if (curState.location === 'room' || curState.location === 'void') {
           engine.transitionToDestination('CORRIDOR');
-        } else if (curState.location === 'corridor') {
+        } else if (
+          curState.location === 'corridor' ||
+          curState.location === 'gallery'
+        ) {
           engine.transitionToDestination('THRESHOLD');
         }
       }
@@ -627,54 +592,116 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
   }, []);
 
   const handleCanvasClick = () => {
-    // Unlock WebAudio context on user gesture; spatial interaction & teleportation are handled
-    // once per frame via InputController.interactPressed so actions never fire twice.
     spatialAudioSystem.start();
   };
+
+  const currentRoomNode =
+    hubState.location === 'room' && hubState.currentRoomId
+      ? NEUROMICON_NODE_BY_ROOM_ID[hubState.currentRoomId]
+      : undefined;
+
+  const channelLocationLabel =
+    hubState.location === 'threshold'
+      ? t('nav.nexus', loc)
+      : hubState.location === 'gallery'
+      ? t('nav.gallery', loc)
+      : hubState.location === 'corridor'
+      ? `${isRu ? 'Сектор' : 'Sector'} ${
+          hubState.segmentIndex === 1
+            ? 'A'
+            : hubState.segmentIndex === 2
+            ? 'B'
+            : 'C'
+        }`
+      : currentRoomNode
+      ? `${currentRoomNode.num} · ${currentRoomNode.title}`
+      : hubState.currentRoomId || (isRu ? 'Зал' : 'Chamber');
 
   const activeChannel =
     hubState.location === 'room' && hubState.currentRoomId
       ? hubState.currentRoomId
       : hubState.location === 'corridor'
       ? `CORRIDOR_${hubState.branch.toUpperCase()}`
+      : hubState.location === 'gallery'
+      ? 'GALLERY'
       : 'THRESHOLD';
 
-  const channelMessages = hubState.radioChannels[activeChannel] ?? [];
   const isOnboardingActive =
     hubState.location === 'threshold' &&
     onboardingVisual &&
     onboardingVisual.step !== 'COMMITTED';
 
-  const isControlRevealed = (id: ControlRevealId) =>
-    hubState.revealedControls.includes(id) ||
-    hubState.onboarding.completedSteps.includes('COMMITTED');
+  const handleGoToZone = (zoneId: ThresholdSpatialZone['id']) => {
+    const zone = THRESHOLD_SPATIAL_ZONES.find((z) => z.id === zoneId);
+    if (!zone) return;
+    spatialAudioSystem.start();
+    if (engineRef.current) {
+      engineRef.current.goToThresholdAndTeleport(zone.x, zone.z, zone.yaw);
+    } else {
+      hubPlayerState.returnToThreshold();
+    }
+  };
+
+  const stopUiPointerProp = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
+  const updateStickFromEvent = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const maxR = rect.width * 0.38;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    const clampedDist = Math.min(dist, maxR);
+    const scale = dist > 0.001 ? clampedDist / dist : 0;
+    const kx = dx * scale;
+    const ky = dy * scale;
+    setStickKnob({ x: kx, y: ky });
+    inputRef.current.setAnalogMove(-ky / maxR, kx / maxR);
+  };
+
+  const resetStick = () => {
+    stickPointerIdRef.current = null;
+    setStickKnob({ x: 0, y: 0 });
+    inputRef.current.setAnalogMove(0, 0);
+  };
+
+  const primaryFilmIndex = currentRoomNode ? currentRoomNode.index : 0;
+  const showMobileHud =
+    isTouchViewport &&
+    !isPaused &&
+    observatoryTab === 'none' &&
+    theatreVideoIndex === null &&
+    !xrActive;
 
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full overflow-hidden select-none bg-[#070605]"
+      className="relative w-full h-full overflow-hidden select-none bg-[#03050a]"
     >
       <canvas
         ref={canvasRef}
         onClick={handleCanvasClick}
-        className="block w-full h-full cursor-crosshair outline-none"
+        className="block w-full h-full cursor-crosshair outline-none touch-none"
       />
 
-      {/* Center Reticle + 3s Reversible Platform Hold Progress Ring (§2.2 Beat 70–90 s) */}
+      {/* Minimal Center Reticle */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <div className="relative flex items-center justify-center">
           <div
-            className={`w-2.5 h-2.5 rounded-full transition-all duration-150 ${
+            className={`w-2 h-2 rounded-full transition-all duration-150 ${
               hoveredTarget
-                ? 'bg-[#e5c158] scale-125 shadow-[0_0_12px_#e5c158]'
+                ? 'bg-[#00d0ff] scale-125 shadow-[0_0_10px_#00d0ff]'
                 : hasFloorTeleportTarget
-                ? 'bg-[#c8a464]/80 scale-105'
+                ? 'bg-[#e5c158]/75'
                 : 'bg-white/25'
             }`}
           />
           {onboardingVisual && onboardingVisual.branchHoldProgress > 0 && (
             <svg
-              className="absolute w-14 h-14 -rotate-90"
+              className="absolute w-12 h-12 -rotate-90"
               viewBox="0 0 48 48"
             >
               <circle
@@ -690,11 +717,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
                 cy="24"
                 r="20"
                 fill="none"
-                stroke={
-                  onboardingVisual.holdingBranch === 'ascend'
-                    ? '#e5c158'
-                    : '#4ea8de'
-                }
+                stroke="#00d0ff"
                 strokeWidth="3"
                 strokeDasharray={125.6}
                 strokeDashoffset={
@@ -706,95 +729,254 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
         </div>
       </div>
 
-      {/* Hover Target Label (High-contrast glass pill for crisp readability on desktop & VR mirror) */}
-      {hoveredTarget && (
-        <div className="pointer-events-none absolute bottom-16 left-1/2 -translate-x-1/2 bg-[#04060d]/95 border-2 border-[#e5c158]/75 px-5 py-2.5 rounded-md text-center backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.9)]">
-          {isOnboardingActive &&
-          hoveredTarget.kind === 'onboarding-pedestal' ? (
-            <span className="font-display text-xl font-bold text-[#fde047] tracking-widest drop-shadow-[0_2px_4px_rgba(0,0,0,1)]">
-              {t('onboarding.glyph.interact', 'en')}
-            </span>
-          ) : (
-            <div>
-              <div className="font-display text-sm md:text-base font-bold text-white tracking-wider drop-shadow-[0_2px_4px_rgba(0,0,0,1)]">
-                {`${t('onboarding.glyph.interact', 'en')} ${hoveredTarget.title}`}
-              </div>
-              {hoveredTarget.subtitle && (
-                <div className="text-xs font-mono font-semibold text-[#e2e8f0] mt-1 drop-shadow-[0_1px_3px_rgba(0,0,0,1)]">
-                  {hoveredTarget.subtitle}
-                </div>
-              )}
+      {/* Single Clean Bottom Target Readout or Room Return Bar */}
+      {hoveredTarget ? (
+        <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 max-w-[88vw] bg-[#040710]/94 border border-[#00d0ff]/60 px-4 py-2 rounded-md text-center shadow-[0_10px_28px_rgba(0,0,0,0.85)]">
+          <div className="font-display text-sm font-semibold text-white tracking-wide truncate">
+            {isOnboardingActive &&
+            hoveredTarget.kind === 'onboarding-pedestal'
+              ? t('onboarding.glyph.interact', loc)
+              : isRu
+              ? hoveredTarget.titleRu || hoveredTarget.title
+              : hoveredTarget.title}
+          </div>
+          {(isRu ? hoveredTarget.subtitleRu : hoveredTarget.subtitle) && (
+            <div className="text-[11px] font-mono text-[#9adfff] mt-0.5 truncate">
+              {isRu ? hoveredTarget.subtitleRu : hoveredTarget.subtitle}
             </div>
           )}
         </div>
+      ) : (
+        hubState.location !== 'threshold' &&
+        !captionText && (
+          <div
+            onPointerDown={stopUiPointerProp}
+            onPointerUp={stopUiPointerProp}
+            onClick={stopUiPointerProp}
+            className="pointer-events-auto absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-md border border-white/15 bg-[#050812]/94 px-2.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.8)] font-mono text-[10px]"
+          >
+            {hubState.location === 'room' && currentRoomNode ? (
+              <>
+                <button
+                  onClick={() =>
+                    engineRef.current?.transitionToDestination('CORRIDOR')
+                  }
+                  className="px-2.5 py-1 rounded text-[#d2dce8] hover:text-white"
+                >
+                  {`↺ ${t('nav.back_sector', loc)}`}
+                </button>
+                <span className="h-3 w-px bg-white/15" />
+                <button
+                  onClick={() => {
+                    setTheatreMediaMode('artwork-audio');
+                    setTheatreVideoIndex(currentRoomNode.index);
+                  }}
+                  className="px-3 py-1 rounded bg-[#00d0ff] text-[#03070e] font-bold"
+                >
+                  {`◈ ${currentRoomNode.num} ${
+                    isRu ? 'Картина и квест' : 'Art & Quest'
+                  }`}
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => handleGoToZone('nexus')}
+                className="px-3 py-1 rounded text-[#d2dce8] hover:text-[#00d0ff]"
+              >
+                {`← ${t('nav.nexus', loc)}`}
+              </button>
+            )}
+          </div>
+        )
       )}
 
-      {/* Onboarding String #2: Rung 3 Hint Ladder Engraving after 45s of Inactivity (§2.6 & §2.7) */}
-      {onboardingVisual && onboardingVisual.hintRung >= 3 && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 bg-[#04060d]/95 border-2 border-[#e5c158]/70 px-6 py-3 rounded-md backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.9)]">
-          <p className="font-display text-base font-bold tracking-[0.2em] uppercase text-[#fde047] drop-shadow-[0_2px_4px_rgba(0,0,0,1)]">
-            {t('onboarding.hint.engraving', 'en')}
-          </p>
-        </div>
+      {/* Mobile Touch Thumbpad & Interact Button (Visible only on touch/narrow viewports) */}
+      {showMobileHud && (
+        <>
+          <div
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              stickPointerIdRef.current = e.pointerId;
+              updateStickFromEvent(e);
+            }}
+            onPointerMove={(e) => {
+              if (stickPointerIdRef.current !== e.pointerId) return;
+              e.stopPropagation();
+              updateStickFromEvent(e);
+            }}
+            onPointerUp={(e) => {
+              if (stickPointerIdRef.current !== e.pointerId) return;
+              e.stopPropagation();
+              resetStick();
+            }}
+            onPointerCancel={resetStick}
+            style={{ touchAction: 'none' }}
+            className="absolute bottom-5 left-5 z-20 w-24 h-24 rounded-full border border-white/25 bg-[#040710]/70 flex items-center justify-center"
+            aria-label="Movement thumbstick"
+          >
+            <div
+              className="w-9 h-9 rounded-full bg-[#00d0ff]/80 border border-white/60 pointer-events-none"
+              style={{
+                transform: `translate(${stickKnob.x}px, ${stickKnob.y}px)`,
+              }}
+            />
+          </div>
+
+          {(hoveredTarget || hasFloorTeleportTarget) && (
+            <button
+              type="button"
+              onPointerDown={stopUiPointerProp}
+              onClick={(e) => {
+                e.stopPropagation();
+                spatialAudioSystem.start();
+                inputRef.current.queueInteract();
+              }}
+              className="absolute bottom-7 right-5 z-20 px-4 py-3 rounded-full bg-[#e5c158] text-[#070a12] font-mono text-xs font-bold shadow-xl border border-white/30"
+            >
+              {hoveredTarget
+                ? `◈ ${t('mobile.interact', loc)}`
+                : isRu
+                ? 'Шаги ↗'
+                : 'Step ↗'}
+            </button>
+          )}
+        </>
       )}
 
-      {/* Onboarding String #3: Mythic Memory Confirmation on Branch Commit (§2.7) */}
+      {/* Subtle Whisper / Audio Captions */}
       {whisperText && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 bg-[#04060d]/95 border-2 border-[#e5c158]/75 px-6 py-3 rounded-md backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.9)]">
-          <p className="font-display text-base font-bold tracking-[0.18em] text-white drop-shadow-[0_2px_4px_rgba(0,0,0,1)]">
+        <div className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 bg-[#050811]/95 border border-[#e5c158]/60 px-5 py-2.5 rounded-md shadow-xl">
+          <p className="font-display text-sm tracking-[0.16em] text-white">
             {whisperText}
           </p>
         </div>
       )}
 
-      {/* Accessibility Audio Captions (§2.8) */}
       {captionText && (
-        <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 bg-[#04060d]/95 border border-white/30 px-5 py-2 rounded-md text-xs md:text-sm font-mono font-semibold text-white shadow-[0_6px_24px_rgba(0,0,0,0.9)]">
+        <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 bg-[#050811]/95 border border-white/25 px-4 py-2 rounded-md text-xs font-mono text-white shadow-xl">
           {captionText}
         </div>
       )}
 
       {webglError && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#070605] text-[#f3ede2] p-6 z-30">
-          <div className="max-w-md border border-[#c8a464]/40 bg-[#12100e] p-6 rounded text-center space-y-3">
+        <div className="absolute inset-0 flex items-center justify-center bg-[#04060c] text-[#f3ede2] p-6 z-30">
+          <div className="max-w-md border border-[#c8a464]/40 bg-[#0b0e18] p-6 rounded text-center space-y-3">
             <div className="font-display text-base text-[#e5c158] tracking-widest uppercase">
-              {t('entry.title', 'en')}
+              {t('entry.title', loc)}
             </div>
             <p className="font-mono text-xs text-[#a89f91]">{webglError}</p>
           </div>
         </div>
       )}
 
-      {/* Contextual Discovery & VR Wrist / Palm Non-Keyboard Controls (§2.5 & TZ.md §5.2, §6.1) */}
-      <div className="pointer-events-none absolute inset-x-4 top-4 z-10 flex items-start justify-between gap-3 sm:inset-x-6 sm:top-6">
-        <div className="hidden items-center gap-2.5 rounded-xl border border-white/10 bg-[#080b12]/70 px-3 py-2.5 text-left shadow-[0_8px_30px_rgba(0,0,0,0.22)] backdrop-blur-xl sm:flex">
-          <span className="grid size-8 place-items-center rounded-full border border-[#d8bd80]/40 text-sm text-[#e3d0a0]">◈</span>
-          <span>
-            <span className="block font-mono text-[10px] font-semibold tracking-[0.18em] text-[#f1ece2]">NEUROMICON</span>
-            <span className="mt-0.5 block font-mono text-[9px] tracking-[0.14em] text-[#aeb5c0]">
-              {hubState.location === 'threshold'
-                ? 'COSMIC NEXUS'
-                : hubState.location === 'corridor'
-                ? `SECTOR ${hubState.segmentIndex}`
-                : hubState.currentRoomId || 'UNKNOWN SPACE'}
-            </span>
+      {/* Minimal Top HUD (Single unobstructed row, zero overlap) */}
+      <header
+        onPointerDown={stopUiPointerProp}
+        onPointerUp={stopUiPointerProp}
+        onClick={stopUiPointerProp}
+        className="pointer-events-none absolute inset-x-3 sm:inset-x-6 top-3 sm:top-4 z-10 flex items-center justify-between gap-2"
+      >
+        {/* Left: Current Location */}
+        <button
+          onClick={() => handleGoToZone('nexus')}
+          className="pointer-events-auto flex items-center gap-2 rounded-md border border-white/15 bg-[#050812]/92 px-2.5 sm:px-3 py-1.5 text-left hover:border-[#00d0ff]/60 transition-colors min-w-0"
+        >
+          <span className="text-sm text-[#00d0ff] shrink-0">◈</span>
+          <span className="font-mono text-[10px] font-semibold tracking-[0.14em] text-[#eef2f7] truncate max-w-[130px] sm:max-w-[220px]">
+            {channelLocationLabel}
           </span>
-        </div>
-        <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-white/10 bg-[#080b12]/80 px-3 py-2 shadow-[0_8px_36px_rgba(0,0,0,0.32)] backdrop-blur-xl">
+        </button>
+
+        {/* Center: Gallery, Collection Map, Journal, Focus */}
+        <nav
+          aria-label="Primary Controls"
+          className="pointer-events-auto flex items-center gap-1 rounded-md border border-white/15 bg-[#050812]/92 p-1 font-mono text-[10px]"
+        >
+          <button
+            onClick={() => {
+              spatialAudioSystem.start();
+              if (hubState.location === 'gallery') {
+                engineRef.current?.transitionToDestination('THRESHOLD');
+              } else {
+                engineRef.current?.transitionToDestination('GALLERY');
+              }
+            }}
+            className={`px-2.5 sm:px-3 py-1.5 rounded transition-colors ${
+              hubState.location === 'gallery'
+                ? 'bg-[#e5c158] text-[#070a12] font-bold'
+                : 'text-[#e5c158] hover:bg-white/[0.06]'
+            }`}
+          >
+            {t('nav.gallery', loc)}
+          </button>
+
+          <button
+            onClick={() =>
+              setObservatoryTab((prev) =>
+                prev === 'archive' ? 'none' : 'archive'
+              )
+            }
+            className={`px-2.5 sm:px-3 py-1.5 rounded transition-colors ${
+              observatoryTab === 'archive'
+                ? 'bg-white text-[#050812] font-bold'
+                : 'text-[#d2dae6] hover:text-white'
+            }`}
+          >
+            {t('nav.map', loc)}
+          </button>
+
+          <button
+            onClick={() =>
+              setObservatoryTab((prev) =>
+                prev === 'journal' ? 'none' : 'journal'
+              )
+            }
+            className={`hidden md:inline-block px-3 py-1.5 rounded transition-colors ${
+              observatoryTab === 'journal'
+                ? 'bg-white text-[#050812] font-bold'
+                : 'text-[#d2dae6] hover:text-white'
+            }`}
+          >
+            {t('nav.journal', loc)}
+          </button>
+
+          <button
+            onClick={() => {
+              setTheatreMediaMode(currentRoomNode ? 'artwork-audio' : 'youtube');
+              setTheatreVideoIndex(primaryFilmIndex);
+            }}
+            className="hidden sm:inline-block px-3 py-1.5 rounded bg-[#00d0ff] text-[#03070e] font-bold hover:bg-[#5ce0ff] transition-colors"
+          >
+            {currentRoomNode ? `◈ ${currentRoomNode.num}` : '▶ 00'}
+          </button>
+        </nav>
+
+        {/* Right: Locale, VR, Sound, Menu */}
+        <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-white/15 bg-[#050812]/92 p-1 font-mono text-[10px]">
+          <button
+            onClick={() =>
+              hubPlayerState.setLocale(loc === 'en' ? 'ru' : 'en')
+            }
+            className="hidden sm:inline-block px-2 py-1.5 rounded text-[#9fb1c8] hover:text-white"
+            aria-label="Toggle language"
+          >
+            {loc.toUpperCase()}
+          </button>
+
           {vrSupported && (
             <button
               onClick={() => {
                 spatialAudioSystem.start();
                 void webxrManager.toggleVRSession();
               }}
-              title="Enter / Exit WebXR"
-              className={`px-3 py-1.5 rounded-lg text-xs font-mono border transition-colors ${
+              className={`px-2.5 py-1.5 rounded transition-colors ${
                 xrActive
-                  ? 'bg-[#e5c158] text-[#0b0a09] border-[#e5c158] font-bold'
-                  : 'bg-white/5 text-[#e5c158] border-[#c8a464]/50 hover:border-[#e5c158]'
+                  ? 'bg-[#e5c158] text-[#0b0a09] font-bold'
+                  : 'text-[#e5c158] hover:bg-white/[0.06]'
               }`}
             >
-              {xrActive ? 'EXIT VR' : 'ENTER VR'}
+              {xrActive ? 'Exit VR' : 'VR'}
             </button>
           )}
 
@@ -805,74 +987,62 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
                 engineRef.current.mountWorldLockedPausePanel();
               }
             }}
-            title="Mute / Unmute Audio (M)"
-            className={`p-1.5 rounded-lg text-sm border transition-colors ${
+            className={`px-2 sm:px-2.5 py-1.5 rounded transition-colors ${
               hubState.audio.muted
-                ? 'bg-[#ff6b6b]/20 text-[#ff6b6b] border-[#ff6b6b]/50'
-                : 'bg-white/5 text-[#d8cfc0] border-white/15 hover:border-[#c8a464]/60'
+                ? 'text-[#ff7676] bg-[#ff6b6b]/15'
+                : 'text-[#d8cfc0] hover:text-white'
             }`}
           >
-            {hubState.audio.muted ? '🔇' : '🔊'}
+            {hubState.audio.muted
+              ? isRu
+                ? 'Тихо'
+                : 'Muted'
+              : isRu
+              ? 'Звук'
+              : 'Sound'}
           </button>
 
           <button
-            onClick={() => {
-              engineRef.current?.togglePause();
-            }}
-            title="Menu / Settings (P / Esc)"
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono border transition-colors flex items-center gap-1.5 ${
+            onClick={() => engineRef.current?.togglePause()}
+            className={`px-2.5 sm:px-3 py-1.5 rounded transition-colors ${
               isPaused
-                ? 'bg-[#e5c158] text-[#0b0a09] border-[#e5c158] font-bold'
-                : 'bg-white/5 text-[#d8cfc0] border-white/15 hover:border-[#c8a464]/60'
+                ? 'bg-[#e5c158] text-[#0b0a09] font-bold'
+                : 'text-[#d8cfc0] hover:bg-white/[0.06] hover:text-white'
             }`}
           >
-            <span>{isPaused ? '▶' : '☰'}</span>
-            <span>{isPaused ? 'RESUME' : 'MENU'}</span>
+            {isPaused ? `▶ ${t('nav.resume', loc)}` : t('nav.menu', loc)}
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Clean, Non-Blocking Pause / Menu Modal */}
+      {/* Clean Menu & Pause Overlay */}
       {isPaused && (
-        <div className="absolute top-16 left-4 sm:left-6 w-[380px] max-w-[calc(100vw-2rem)] bg-[#080b14]/95 border border-[#e5c158]/40 rounded-xl p-5 text-xs text-[#e8e2d5] backdrop-blur-xl shadow-2xl z-20 space-y-4">
+        <div
+          onPointerDown={stopUiPointerProp}
+          onPointerUp={stopUiPointerProp}
+          onClick={stopUiPointerProp}
+          className="absolute top-16 right-4 sm:right-6 w-[340px] max-w-[calc(100vw-2rem)] bg-[#060912]/96 border border-white/15 rounded-lg p-5 text-xs text-[#e8e2d5] shadow-2xl z-20 space-y-4"
+        >
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
-            <div>
-              <span className="font-display text-sm font-semibold text-[#e5c158] tracking-wider block">
-                NEUROMICON MENU
-              </span>
-              <span className="font-mono text-[10px] text-[#a89f91]">
-                {hubState.location === 'threshold'
-                  ? 'Cosmic Nexus'
-                  : hubState.location === 'corridor'
-                  ? `Sector ${hubState.segmentIndex}`
-                  : hubState.currentRoomId || 'Atmospheric Space'}
-              </span>
-            </div>
+            <span className="font-display text-sm font-semibold text-[#00d0ff] tracking-wider truncate pr-2">
+              {channelLocationLabel}
+            </span>
             <button
               onClick={() => engineRef.current?.setPaused(false)}
-              className="px-3.5 py-1.5 rounded-lg bg-[#e5c158] text-[#080b14] font-mono font-bold text-xs hover:bg-[#f3d37a] transition-colors"
+              className="px-3 py-1.5 rounded bg-[#00d0ff] text-[#03070e] font-mono font-bold text-[10px] shrink-0"
             >
-              ▶ Resume (Esc)
+              {t('nav.resume', loc)}
             </button>
           </div>
 
-          {/* Master Volume & Mute */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between font-mono text-[11px]">
-              <span className="text-[#d8cfc0]">Sound & Music (M)</span>
-              <button
-                onClick={() => {
-                  hubPlayerState.toggleAudioMuted();
-                  engineRef.current?.mountWorldLockedPausePanel();
-                }}
-                className={`px-2.5 py-0.5 rounded font-mono text-[10px] ${
-                  hubState.audio.muted
-                    ? 'bg-[#ff6b6b]/20 text-[#ff6b6b] border border-[#ff6b6b]/40'
-                    : 'bg-[#66cc99]/20 text-[#66cc99] border border-[#66cc99]/40'
-                }`}
-              >
-                {hubState.audio.muted ? 'MUTED' : `${Math.round(hubState.audio.master * 100)}%`}
-              </button>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between font-mono text-[10px] text-[#b4c0d2]">
+              <span>{isRu ? 'Громкость' : 'Master Volume'}</span>
+              <span>
+                {hubState.audio.muted
+                  ? 'MUTED'
+                  : `${Math.round(hubState.audio.master * 100)}%`}
+              </span>
             </div>
             <input
               type="range"
@@ -884,520 +1054,178 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
                 hubPlayerState.setAudioVolume('master', parseFloat(e.target.value));
                 engineRef.current?.mountWorldLockedPausePanel();
               }}
-              className="w-full accent-[#c8a464] h-1.5"
+              className="w-full accent-[#00d0ff] h-1.5"
             />
           </div>
 
-          {/* Comfort & Movement Mode */}
-          <div className="space-y-2.5 border-t border-white/10 pt-3">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#a89f91]">
-              Locomotion & Comfort
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {(['teleport', 'smooth'] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => hubPlayerState.setComfortMode(m)}
-                  className={`py-1.5 rounded-lg font-mono text-[11px] uppercase border transition-colors ${
-                    hubState.comfort.locomotion === m
-                      ? 'bg-[#c8a464] text-[#0b0a09] border-[#c8a464] font-bold'
-                      : 'bg-white/5 text-[#d8cfc0] border-white/10 hover:border-white/20'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between">
-              <span className="text-[#d8cfc0] font-mono text-[11px]">Posture</span>
-              <button
-                onClick={() =>
-                  hubPlayerState.setSeatedPosture(!hubState.comfort.seated)
-                }
-                className="px-3 py-1 rounded-lg font-mono text-[10px] bg-white/5 border border-white/10 text-[#f3ede2]"
-              >
-                {hubState.comfort.seated ? 'SEATED' : 'STANDING'}
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <span className="text-[#d8cfc0] font-mono text-[11px]">Reduced Motion</span>
-              <button
-                onClick={() => hubPlayerState.toggleReducedMotion()}
-                className={`px-3 py-1 rounded-lg font-mono text-[10px] border ${
-                  hubState.comfort.reducedMotion
-                    ? 'bg-[#66cc99]/20 text-[#66cc99] border-[#66cc99]/40'
-                    : 'bg-white/5 border-white/10 text-[#a89f91]'
-                }`}
-              >
-                {hubState.comfort.reducedMotion ? 'ON' : 'OFF'}
-              </button>
-            </div>
-          </div>
-
-          {/* Return button if in room */}
-          {hubState.location === 'room' && (
-            <div className="border-t border-white/10 pt-3">
-              <button
-                onClick={() => {
-                  engineRef.current?.setPaused(false);
-                  engineRef.current?.transitionToDestination('CORRIDOR');
-                }}
-                className="w-full py-2 px-3 rounded-lg bg-white/10 hover:bg-white/15 text-[#f3ede2] font-mono text-[11px] text-center transition-colors"
-              >
-                ↺ Return to Sector Corridor
-              </button>
-            </div>
-          )}
-
-          {/* Astronomical Nebula Attribution */}
-          {telemetry.nebulaId && (
-            <div className="border-t border-white/10 pt-3 font-mono text-[10px] text-[#a89f91] space-y-1">
-              <div className="flex items-center justify-between text-[#e5c158]">
-                <span>{telemetry.nebulaName || telemetry.nebulaId}</span>
-                <div className="flex items-center gap-1">
-                  {telemetry.nebulaPalette.map((hex, i) => (
-                    <span
-                      key={`${hex}-${i}`}
-                      className="w-2.5 h-2.5 rounded-full border border-white/20 inline-block"
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                </div>
-              </div>
-              <div className="truncate text-white/50">
-                NASA/ESA · {telemetry.nebulaCredit}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Contextual Drawer: CODEX (Replaces the old Rules wall, §2.5) */}
-      {activeDrawer === 'codex' && (
-        <div className="absolute top-16 right-4 w-[420px] max-w-[calc(100vw-2rem)] max-h-[82vh] overflow-y-auto bg-[#0e0c0a]/95 border border-[#c8a464]/40 rounded p-5 text-xs text-[#e8e2d5] backdrop-blur-md shadow-2xl z-20">
-          <div className="flex items-center justify-between border-b border-white/10 pb-2.5 mb-3">
-            <span className="font-display text-sm font-semibold text-[#e5c158]">
-              {t('codex.title', 'en')}
-            </span>
-            <button
-              onClick={() => setActiveDrawer('none')}
-              className="text-[#a89f91] hover:text-white font-mono"
-            >
-              ✕
-            </button>
-          </div>
-
-          {/* Dynamic Journal Entries */}
-          <div className="space-y-2 mb-4">
-            {hubState.discoveries.filter((d) => d.startsWith('codex.entry.'))
-              .length === 0 ? (
-              <div className="p-3 bg-white/5 rounded text-[#a89f91] italic">
-                The pages are blank. Explore the Threshold, light, and reflections.
-              </div>
-            ) : (
-              hubState.discoveries
-                .filter((d) => d.startsWith('codex.entry.'))
-                .map((entryKey) => (
-                  <div
-                    key={entryKey}
-                    className="p-2.5 bg-white/5 border-l-2 border-[#c8a464] rounded-r text-[#f3ede2] leading-relaxed"
-                  >
-                    {t(entryKey, 'en')}
-                  </div>
-                ))
-            )}
-          </div>
-
-          {/* Visited Rooms & 3 Sector Rooms Quick Navigation */}
-          <div className="border-t border-white/10 pt-3 mb-4 space-y-2 text-[11px] font-mono text-[#b5ab99]">
-            <div className="flex items-center justify-between">
-              <span>Location:</span>
-              <span className="text-[#f3ede2]">
-                {hubState.location === 'threshold'
-                  ? 'GRAND COSMIC STARTING ROOM'
-                  : hubState.location === 'corridor'
-                  ? `SECTOR ROOM ${hubState.segmentIndex}`
-                  : hubState.currentRoomId || 'VOID'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>Visited Artwork & Audio Rooms:</span>
-              <span className="text-[#f3ede2]">
-                {hubState.visitedRooms.length} / 25
-              </span>
-            </div>
-            <div className="p-2 rounded bg-white/5 border border-white/10 space-y-1">
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="text-[#e5c158] font-semibold truncate">
-                  {`Sky: ${telemetry.nebulaId} · ${telemetry.nebulaName}`}
-                </span>
-                <span className="text-[#66cc99] ml-2">
-                  {telemetry.nebulaLicense}
-                </span>
-              </div>
-              <div className="text-[10px] text-[#a89f91] truncate">
-                {`Credit: ${telemetry.nebulaCredit} (See CREDITS.md)`}
-              </div>
-            </div>
-            <div className="pt-1 grid grid-cols-3 gap-1.5">
-              {([1, 2, 3] as const).map((seg) => (
-                <button
-                  key={seg}
-                  onClick={() => {
-                    const targetBranch = seg === 2 ? 'descend' : 'ascend';
-                    if (engineRef.current) {
-                      engineRef.current.transitionToCorridorSegment(targetBranch, seg);
-                    } else {
-                      hubPlayerState.setCorridorSegment(targetBranch, seg);
-                    }
-                    setActiveDrawer('none');
-                  }}
-                  className={`py-1.5 px-2 rounded border text-[10px] font-mono transition-colors ${
-                    hubState.location === 'corridor' &&
-                    hubState.segmentIndex === seg
-                      ? 'bg-[#c8a464] text-[#0b0a09] border-[#c8a464] font-semibold'
-                      : 'bg-white/5 hover:bg-white/10 text-[#f3ede2] border-white/10'
-                  }`}
-                >
-                  {seg === 1
-                    ? 'Room I (01–11)'
-                    : seg === 2
-                    ? 'Room II (12–19)'
-                    : 'Room III (20–25)'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Replay Onboarding & 30-Transition GPU Leak Verification (§2.3 & §9.1) */}
-          <div className="border-t border-white/10 pt-3 flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-2 font-mono text-[10px]">
             <button
               onClick={() => {
-                hubPlayerState.replayOnboarding();
-                setActiveDrawer('none');
+                engineRef.current?.setPaused(false);
+                setObservatoryTab('journal');
               }}
-              className="px-3 py-1.5 rounded bg-white/10 hover:bg-white/15 text-[#f3ede2] font-mono text-[11px]"
+              className="py-2 px-3 rounded border border-white/15 bg-white/[0.04] text-[#dce5f2] hover:border-[#00d0ff]"
             >
-              ↺ Replay Awakening
+              {t('nav.journal', loc)}
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* Contextual Drawer: RADIO (`T`, §2.5) */}
-      {activeDrawer === 'radio' && (
-        <div className="absolute top-16 right-4 w-[380px] max-w-[calc(100vw-2rem)] bg-[#0e0c0a]/95 border border-[#c8a464]/40 rounded p-5 text-xs text-[#e8e2d5] backdrop-blur-md shadow-2xl z-20">
-          <div className="flex items-center justify-between border-b border-white/10 pb-2.5 mb-3">
-            <span className="font-display text-sm font-semibold text-[#e5c158]">
-              (((·))) {activeChannel}
-            </span>
             <button
-              onClick={() => setActiveDrawer('none')}
-              className="text-[#a89f91] hover:text-white font-mono"
+              onClick={() => {
+                engineRef.current?.setPaused(false);
+                setObservatoryTab('music');
+              }}
+              className="py-2 px-3 rounded border border-white/15 bg-white/[0.04] text-[#dce5f2] hover:border-[#00d0ff]"
             >
-              ✕
+              {t('nav.music', loc)}
             </button>
-          </div>
-
-          <div className="max-h-44 overflow-y-auto space-y-2 mb-3 pr-1">
-            {channelMessages.map((m, i) => (
-              <div
-                key={`${m.timestamp}-${i}`}
-                className="bg-white/5 border border-white/10 rounded p-2.5"
-              >
-                <div className="flex items-center justify-between text-[10px] font-mono text-[#c8a464]">
-                  <span>{m.author}</span>
-                  <span>{m.timestamp}</span>
-                </div>
-                <p className="text-[#f3ede2] mt-1">{m.text}</p>
-              </div>
-            ))}
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!radioDraft.trim()) return;
-              hubPlayerState.postRadioMessage(
-                activeChannel,
-                radioDraft.trim(),
-                'TRAVELER'
-              );
-              setRadioDraft('');
-            }}
-            className="flex gap-2"
-          >
-            <input
-              type="text"
-              value={radioDraft}
-              onChange={(e) => setRadioDraft(e.target.value)}
-              placeholder="Leave signal..."
-              className="flex-1 bg-black/50 border border-white/15 rounded px-3 py-1.5 text-xs text-[#f3ede2] focus:outline-none focus:border-[#c8a464]"
-            />
             <button
-              type="submit"
-              className="px-3 py-1.5 bg-[#c8a464] text-[#0b0a09] font-semibold rounded text-xs"
+              onClick={() => {
+                engineRef.current?.setPaused(false);
+                setObservatoryTab('audio');
+              }}
+              className="py-2 px-3 rounded border border-white/15 bg-white/[0.04] text-[#dce5f2] hover:border-[#00d0ff]"
             >
-              →
+              {isRu ? 'Микшер' : 'Audio Mixer'}
             </button>
-          </form>
-        </div>
-      )}
-
-      {/* Contextual Drawer: COMFORT & ACCESSIBILITY (`Alt` / Wrist, §2.4 & §2.8) */}
-      {activeDrawer === 'comfort' && (
-        <div className="absolute top-16 right-4 w-[380px] max-w-[calc(100vw-2rem)] bg-[#0e0c0a]/95 border border-[#c8a464]/40 rounded p-5 text-xs text-[#e8e2d5] backdrop-blur-md shadow-2xl z-20 space-y-4">
-          <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-            <span className="font-display text-sm font-semibold text-[#e5c158]">
-              ✥ COMFORT & ACCESS
-            </span>
             <button
-              onClick={() => setActiveDrawer('none')}
-              className="text-[#a89f91] hover:text-white font-mono"
+              onClick={() => {
+                engineRef.current?.setPaused(false);
+                setObservatoryTab('comfort');
+              }}
+              className="py-2 px-3 rounded border border-white/15 bg-white/[0.04] text-[#dce5f2] hover:border-[#00d0ff]"
             >
-              ✕
+              {isRu ? 'Комфорт VR' : 'VR Comfort'}
             </button>
-          </div>
-
-          <div>
-            <div className="text-[11px] font-mono text-[#a89f91] mb-1.5">
-              Locomotion:
-            </div>
-            <p className="text-xs text-[#d8cfc0] leading-relaxed mb-2">
-              VR: left stick moves, right stick snap-turns. Point at the floor and press the trigger to teleport.
-            </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['teleport', 'smooth'] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => hubPlayerState.setComfortMode(m)}
-                  className={`py-1.5 rounded font-mono text-[11px] uppercase border ${
-                    hubState.comfort.locomotion === m
-                      ? 'bg-[#c8a464] text-[#0b0a09] border-[#c8a464] font-semibold'
-                      : 'bg-white/5 text-[#d8cfc0] border-white/10'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span className="text-[#d8cfc0]">Posture (Seated / Standing):</span>
             <button
               onClick={() =>
-                hubPlayerState.setSeatedPosture(!hubState.comfort.seated)
+                hubPlayerState.setLocale(loc === 'en' ? 'ru' : 'en')
               }
-              className="px-3 py-1 rounded font-mono text-[11px] bg-white/10 text-[#f3ede2]"
+              className="py-2 px-3 rounded border border-white/15 bg-white/[0.04] text-[#e5c158]"
             >
-              {hubState.comfort.seated ? 'SEATED' : 'STANDING'}
+              {loc === 'en' ? 'Language: EN' : 'Язык: RU'}
+            </button>
+            <button
+              onClick={() =>
+                hubPlayerState.setComfortMode(
+                  hubState.comfort.locomotion === 'teleport'
+                    ? 'smooth'
+                    : 'teleport'
+                )
+              }
+              className="py-2 px-3 rounded border border-white/15 bg-white/[0.04] text-[#e5c158]"
+            >
+              {hubState.comfort.locomotion.toUpperCase()}
             </button>
           </div>
 
-          <div>
-            <div className="text-[11px] font-mono text-[#a89f91] mb-1.5">
-              Snap Turn Angle (Q / E):
-            </div>
-            <div className="flex gap-2">
-              {([30, 45] as const).map((deg) => (
+          {(hubState.location !== 'threshold' || onOpenStudioSection) && (
+            <div className="border-t border-white/10 pt-3 flex flex-wrap gap-2 font-mono text-[10px]">
+              {hubState.location !== 'threshold' && (
                 <button
-                  key={deg}
-                  onClick={() => hubPlayerState.setSnapTurnDegrees(deg)}
-                  className={`flex-1 py-1.5 rounded font-mono text-xs border ${
-                    hubState.snapTurnDegrees === deg
-                      ? 'bg-[#c8a464] text-[#0b0a09] border-[#c8a464] font-semibold'
-                      : 'bg-white/5 text-[#d8cfc0] border-white/10'
-                  }`}
+                  onClick={() => handleGoToZone('nexus')}
+                  className="w-full py-2 rounded bg-white/10 hover:bg-white/15 text-white"
                 >
-                  {deg}°
+                  {`↺ ${t('nav.nexus', loc)}`}
                 </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span className="text-[#d8cfc0]">Reduced Motion (Instant Cut):</span>
-            <button
-              onClick={() => hubPlayerState.toggleReducedMotion()}
-              className={`px-3 py-1 rounded font-mono text-[11px] ${
-                hubState.comfort.reducedMotion
-                  ? 'bg-[#66cc99]/20 text-[#66cc99] border border-[#66cc99]/40'
-                  : 'bg-white/10 text-[#a89f91]'
-              }`}
-            >
-              {hubState.comfort.reducedMotion ? 'ON' : 'OFF'}
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span className="text-[#d8cfc0]">Audio Captions (§2.8):</span>
-            <button
-              onClick={() => hubPlayerState.toggleCaptions()}
-              className={`px-3 py-1 rounded font-mono text-[11px] ${
-                hubState.comfort.captions
-                  ? 'bg-[#66cc99]/20 text-[#66cc99] border border-[#66cc99]/40'
-                  : 'bg-white/10 text-[#a89f91]'
-              }`}
-            >
-              {hubState.comfort.captions ? 'ON' : 'OFF'}
-            </button>
-          </div>
-
-          <div>
-            <div className="text-[11px] font-mono text-[#a89f91] mb-1.5">
-              Sky & Lighting Quality Tier (TZ.md §4.5):
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(
-                ['auto', 'quest', 'desktop-low', 'desktop-high'] as const
-              ).map((tier) => (
-                <button
-                  key={tier}
-                  onClick={() => hubPlayerState.setQualityTier(tier)}
-                  className={`py-1.5 rounded font-mono text-[10px] uppercase border ${
-                    hubState.comfort.qualityTier === tier
-                      ? 'bg-[#c8a464] text-[#0b0a09] border-[#c8a464] font-semibold'
-                      : 'bg-white/5 text-[#d8cfc0] border-white/10'
-                  }`}
-                >
-                  {tier}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Contextual Drawer: 4-BUS AUDIO MIXER (`Z`, TZ.md §5.1–§5.4) */}
-      {activeDrawer === 'audio' && (
-        <div className="absolute top-16 right-4 w-[390px] max-w-[calc(100vw-2rem)] bg-[#0e0c0a]/95 border border-[#c8a464]/40 rounded p-5 text-xs text-[#e8e2d5] backdrop-blur-md shadow-2xl z-20 space-y-3">
-          <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-            <span className="font-display text-sm font-semibold text-[#e5c158]">
-              ♫ 4-BUS AUDIO MIXER & LIMITER
-            </span>
-            <button
-              onClick={() => setActiveDrawer('none')}
-              className="text-[#a89f91] hover:text-white font-mono"
-            >
-              ✕
-            </button>
-          </div>
-
-          <div className="p-2.5 rounded bg-white/5 border border-white/10 font-mono text-[11px] space-y-1">
-            <div className="text-[#e5c158] font-semibold truncate">
-              {spatialAudioSystem.getCurrentTrackLabel()}
-            </div>
-            <div className="text-[#a89f91] truncate text-[10px]">
-              {spatialAudioSystem.getCurrentMp3Url() ||
-                'Silent outside Artwork & Audio Rooms (Zero Overlap)'}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span>Master Mute (`M`):</span>
-            <button
-              onClick={() => {
-                hubPlayerState.toggleAudioMuted();
-                if (engineRef.current?.isPaused()) {
-                  engineRef.current.mountWorldLockedPausePanel();
-                }
-              }}
-              className={`px-3 py-1 rounded font-mono text-xs ${
-                !hubState.audio.muted
-                  ? 'bg-[#66cc99]/20 text-[#66cc99] border border-[#66cc99]/40'
-                  : 'bg-[#ff6b6b]/20 text-[#ff6b6b] border border-[#ff6b6b]/40'
-              }`}
-            >
-              {hubState.audio.muted ? '🔇 MUTED' : '🔊 ENABLED (IN ROOMS ONLY)'}
-            </button>
-          </div>
-
-          <div className="space-y-2.5 pt-1">
-            {(
-              [
-                { key: 'master', label: 'Master Volume ([ / ])' },
-                { key: 'music', label: 'Music Bus (Room MP3 Track)' },
-                { key: 'ambient', label: 'Ambient Bus (Atrium Drone)' },
-                { key: 'sfx', label: 'Effects Bus (Chimes & UI)' },
-                { key: 'voice', label: 'Voice / Radio Bus' },
-              ] as const
-            ).map((bus) => (
-              <div key={bus.key}>
-                <div className="flex justify-between text-[11px] font-mono text-[#a89f91] mb-0.5">
-                  <span>{bus.label}</span>
-                  <span>{Math.round(hubState.audio[bus.key] * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={hubState.audio[bus.key]}
-                  onChange={(e) => {
-                    hubPlayerState.setAudioVolume(
-                      bus.key,
-                      parseFloat(e.target.value)
-                    );
-                    if (engineRef.current?.isPaused()) {
-                      engineRef.current.mountWorldLockedPausePanel();
-                    }
-                  }}
-                  className="w-full accent-[#c8a464]"
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Contextual Drawer: NEUROMICON PAINTING & ESSAY TRANSMISSION */}
-      {activeDrawer === 'essay' &&
-        (() => {
-          const artManifest = getRoomV1Manifest(inspectedArtRoomId);
-          if (!artManifest) return null;
-          return (
-            <div className="absolute top-16 right-4 w-[480px] max-w-[calc(100vw-2rem)] max-h-[84vh] overflow-y-auto bg-[#0e0c0a]/95 border border-[#c8a464]/50 rounded p-5 text-xs text-[#e8e2d5] backdrop-blur-md shadow-2xl z-20 space-y-4">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                <div>
-                  <span className="font-display text-sm font-semibold text-[#e5c158] block">
-                    {artManifest.artwork?.title || artManifest.identity.name}
-                  </span>
-                  <span className="font-mono text-[10px] text-[#a89f91]">
-                    {artManifest.artwork?.sector || artManifest.id} · MP3:{' '}
-                    {artManifest.audio.track.split('/').pop()}
-                  </span>
-                </div>
-                <button
-                  onClick={() => setActiveDrawer('none')}
-                  className="text-[#a89f91] hover:text-white font-mono text-sm px-2"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {artManifest.artwork?.imageUrl && (
-                <div className="rounded overflow-hidden border border-[#c8a464]/35 bg-black">
-                  <img
-                    src={artManifest.artwork.imageUrl}
-                    alt={artManifest.identity.name}
-                    crossOrigin="anonymous"
-                    className="w-full max-h-60 object-contain mx-auto"
-                  />
-                </div>
               )}
-
-              <div
-                lang="en"
-                className="p-3.5 rounded bg-white/5 border border-white/10 whitespace-pre-wrap leading-relaxed text-[#f3ede2] font-sans text-xs"
-              >
-                {essayText}
-              </div>
+              {onOpenStudioSection && (
+                <>
+                  <button
+                    onClick={() => {
+                      engineRef.current?.setPaused(false);
+                      onOpenStudioSection('registry');
+                    }}
+                    className="flex-1 py-1.5 rounded border border-white/12 text-[#b4c0d2] hover:text-white"
+                  >
+                    {isRu ? 'Граф мира' : 'World Graph'}
+                  </button>
+                  <button
+                    onClick={() => {
+                      engineRef.current?.setPaused(false);
+                      onOpenStudioSection('manifests');
+                    }}
+                    className="flex-1 py-1.5 rounded border border-white/12 text-[#b4c0d2] hover:text-white"
+                  >
+                    {isRu ? 'Манифесты' : 'Room Bible'}
+                  </button>
+                </>
+              )}
             </div>
-          );
-        })()}
+          )}
+        </div>
+      )}
+
+      {/* Observatory Modal (Collection Map, Discovery Journal, Soundtracks, Links, Mixer, Comfort) */}
+      <ChannelArchiveModal
+        activeTab={observatoryTab}
+        onSelectTab={(tab) => setObservatoryTab(tab)}
+        onClose={() => setObservatoryTab('none')}
+        hubState={hubState}
+        telemetry={telemetry}
+        activeChannel={activeChannel}
+        onOpenTheatre={(idx, mode = 'artwork-audio') => {
+          setObservatoryTab('none');
+          setTheatreMediaMode(mode);
+          setTheatreVideoIndex(idx);
+        }}
+        onEnterRoom={(roomId) => {
+          spatialAudioSystem.start();
+          if (engineRef.current) {
+            engineRef.current.transitionToDestination(roomId, {
+              status: 'ready',
+            });
+          } else {
+            hubPlayerState.enterRoom(roomId);
+          }
+        }}
+        onEnterSector={(seg) => {
+          const targetBranch = seg === 2 ? 'descend' : 'ascend';
+          spatialAudioSystem.start();
+          if (engineRef.current) {
+            engineRef.current.transitionToCorridorSegment(targetBranch, seg);
+          } else {
+            hubPlayerState.setCorridorSegment(targetBranch, seg);
+          }
+        }}
+        onEnterGallery={() => {
+          spatialAudioSystem.start();
+          if (engineRef.current) {
+            engineRef.current.transitionToDestination('GALLERY');
+          } else {
+            hubPlayerState.enterGallery();
+          }
+        }}
+        onSyncPausePanel={() => {
+          if (engineRef.current?.isPaused()) {
+            engineRef.current.mountWorldLockedPausePanel();
+          }
+        }}
+        onReplayAwakening={() => {
+          hubPlayerState.replayOnboarding();
+        }}
+      />
+
+      {/* Focus Mode: Artwork + Audio + Unabridged Essay + Optional YouTube Film */}
+      <QuestTheatreModal
+        videoIndex={theatreVideoIndex}
+        initialMediaMode={theatreMediaMode}
+        hubState={hubState}
+        engineIsPaused={isPaused}
+        onSelectVideoIndex={(idx) => setTheatreVideoIndex(idx)}
+        onClose={() => {
+          setTheatreVideoIndex(null);
+          engineRef.current?.clearFocusCameraTarget();
+        }}
+        onEnterRoom={(roomId) => {
+          spatialAudioSystem.start();
+          if (engineRef.current) {
+            engineRef.current.transitionToDestination(roomId, {
+              status: 'ready',
+            });
+          } else {
+            hubPlayerState.enterRoom(roomId);
+          }
+        }}
+      />
     </div>
   );
 };

@@ -104,6 +104,133 @@ export const I18N_STRINGS: Record<string, I18nEntry> = {
     ru: 'Там, где комната ещё не соткана, Пустота принимает путника и хранит путь назад.',
     justification: 'Explains diegetic Void fallback when entering an unbuilt/timed-out node (§7.2).',
   },
+
+  // Minimal Navigation, Sectors, Gallery, Focus Mode & Journal (RU/EN)
+  'nav.nexus': {
+    en: 'Threshold',
+    ru: 'Порог',
+    justification: 'Top-bar location label returning to the starting Threshold.',
+  },
+  'nav.gallery': {
+    en: '3D Gallery',
+    ru: '3D Галерея',
+    justification: 'Switch into walkable 3D Exhibition Rotunda showcasing all 25 artworks.',
+  },
+  'nav.map': {
+    en: 'Collection Map',
+    ru: 'Карта узлов',
+    justification: 'Opens interactive 25-node labyrinth topology map.',
+  },
+  'nav.journal': {
+    en: 'Journal',
+    ru: 'Дневник',
+    justification: 'Opens the player Discovery Journal & Codex.',
+  },
+  'nav.music': {
+    en: 'Soundtracks',
+    ru: 'Музыка',
+    justification: 'Opens music & 22-track album player.',
+  },
+  'nav.menu': {
+    en: 'Menu',
+    ru: 'Меню',
+    justification: 'Opens pause, audio mixer, and comfort controls.',
+  },
+  'nav.resume': {
+    en: 'Resume',
+    ru: 'Продолжить',
+    justification: 'Closes pause overlay and resumes world clock.',
+  },
+  'nav.back_sector': {
+    en: 'Return to Sector',
+    ru: 'Назад в сектор',
+    justification: 'Exits current room back to its Sector Hall.',
+  },
+  'nav.back_world': {
+    en: 'Return to 3D',
+    ru: 'Вернуться в 3D',
+    justification: 'Closes modal overlay back to 3D exploration.',
+  },
+  'entry.subtitle': {
+    en: '25 spatial chambers, uncropped paintings, original music, and the 1,149-node labyrinth.',
+    ru: '25 залов, оригинальные картины, музыка и лабиринт из 1149 узлов.',
+    justification: 'Concise subtitle on entry gate explaining the experience.',
+  },
+  'entry.enter_world': {
+    en: 'Enter 3D World',
+    ru: 'Войти в 3D мир',
+    justification: 'Primary action button on Entry Gate.',
+  },
+  'entry.enter_gallery': {
+    en: 'Enter 3D Gallery',
+    ru: 'Войти в 3D галерею',
+    justification: 'Direct entry into the 3D Exhibition Gallery.',
+  },
+  'entry.watch_intro': {
+    en: 'Watch Intro Film',
+    ru: 'Смотреть вступление',
+    justification: 'Opens Intro 00 film preview from Entry Gate.',
+  },
+  'focus.artwork_audio': {
+    en: 'Artwork & Track',
+    ru: 'Картина и звук',
+    justification: 'Toggles Focus Mode artwork + synchronized MP3 presentation.',
+  },
+  'focus.youtube_film': {
+    en: 'YouTube Film',
+    ru: 'Видео YouTube',
+    justification: 'Toggles embedded YouTube film inside Focus Mode.',
+  },
+  'focus.enter_chamber': {
+    en: 'Enter 3D Chamber',
+    ru: 'Войти в зал',
+    justification: 'Teleports directly into the inspected 3D room.',
+  },
+  'focus.tab_quest': {
+    en: 'Question & Reflection',
+    ru: 'Вопрос и ответ',
+    justification: 'Focus Mode reflection tab.',
+  },
+  'focus.tab_essay': {
+    en: 'Full Essay',
+    ru: 'Полный текст',
+    justification: 'Focus Mode unabridged essay tab.',
+  },
+  'focus.tab_sound': {
+    en: 'Sound & Links',
+    ru: 'Звук и ссылки',
+    justification: 'Focus Mode audio & official streaming links tab.',
+  },
+  'journal.visited': {
+    en: 'Chambers Visited',
+    ru: 'Посещено залов',
+    justification: 'Discovery Journal metric label.',
+  },
+  'journal.artworks': {
+    en: 'Artworks Viewed',
+    ru: 'Изучено картин',
+    justification: 'Discovery Journal metric label.',
+  },
+  'journal.tracks': {
+    en: 'Tracks Heard',
+    ru: 'Прослушано треков',
+    justification: 'Discovery Journal metric label.',
+  },
+  'journal.objects': {
+    en: 'Relics & Anomalies',
+    ru: 'Артефакты и тайны',
+    justification: 'Discovery Journal metric label.',
+  },
+  'journal.quests': {
+    en: 'Quests Solved',
+    ru: 'Завершено квестов',
+    justification: 'Discovery Journal metric label.',
+  },
+  'mobile.interact': {
+    en: 'Interact',
+    ru: 'Действие',
+    justification: 'Touch-screen interact button equivalent to click/VR trigger.',
+  },
 };
 
 export function t(key: string, locale: Locale = 'ru'): string {

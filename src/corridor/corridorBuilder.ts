@@ -15,6 +15,14 @@ import {
   buildThresholdConstellations,
   updateThresholdConstellations,
 } from './constellationBuilder';
+import {
+  buildThresholdSpatialArchitecture,
+  updateSpatialMonuments,
+} from './spatialMonumentsBuilder';
+import {
+  clearSharedArtTextures,
+  getSharedLightShaftTexture,
+} from '../world/artInstallationBuilder';
 
 export interface WorldGraphNode {
   id: string;
@@ -60,7 +68,12 @@ export interface SpatialInteractiveTarget {
     | 'room-mirror'
     | 'artwork'
     | 'corridor-return'
-    | 'pause-action';
+    | 'gallery-portal'
+    | 'pause-action'
+    | 'website-intro-cinema'
+    | 'website-music-sanctuary'
+    | 'website-philosophy-pillar'
+    | 'website-network-beacon';
   title: string;
   titleRu: string;
   subtitle: string;
@@ -106,6 +119,7 @@ export function clearSignageTextureCache(): void {
     sharedMoveHaloTex = null;
   }
   clearPortalCoronaTextureCache();
+  clearSharedArtTextures();
 }
 
 function storeCachedSignageTexture(
@@ -1988,34 +2002,34 @@ const SECTOR_HALL_META: Record<
   }
 > = {
   1: {
-    title: 'SECTOR I · THE SOURCE CODE',
+    title: 'SECTOR A · THE SOURCE CODE',
     subtitle: 'Rooms 01–11 (Purpose to Action · Pillars of Creation)',
-    symbol: 'I·☉',
-    range: 'SECTOR I (01–11)',
-    accentHex: '#e5c158',
-    plasmaHex: '#9d4edd',
+    symbol: 'A·☉',
+    range: 'SECTOR A (01–11)',
+    accentHex: '#27e08a',
+    plasmaHex: '#00d0ff',
     bgHex: '#060812',
     branch: 'ascend',
     sceneSkyKey: 'SECTOR_ROOM_1',
   },
   2: {
-    title: 'SECTOR II · OPERATING SYSTEM',
+    title: 'SECTOR B · OPERATING SYSTEM',
     subtitle: 'Rooms 12–19 (Solitude to Algorithm · Cosmic Veil)',
-    symbol: 'II·◯',
-    range: 'SECTOR II (12–19)',
-    accentHex: '#4ea8de',
+    symbol: 'B·◯',
+    range: 'SECTOR B (12–19)',
+    accentHex: '#00d0ff',
     plasmaHex: '#7b2cbf',
     bgHex: '#050914',
     branch: 'descend',
     sceneSkyKey: 'SECTOR_ROOM_2',
   },
   3: {
-    title: 'SECTOR III · UPGRADE & MIRROR',
-    subtitle: 'Rooms 20–25 (Signal to Mirror · Deep Field)',
-    symbol: 'III·🪞',
-    range: 'SECTOR III (20–25)',
-    accentHex: '#b388ff',
-    plasmaHex: '#4ea8de',
+    title: 'SECTOR C · THE UPGRADE',
+    subtitle: 'Rooms 20–24 & 25 The Mirror (Deep Field)',
+    symbol: 'C·✦',
+    range: 'SECTOR C (20–25)',
+    accentHex: '#b06bff',
+    plasmaHex: '#00d0ff',
     bgHex: '#070614',
     branch: 'ascend',
     sceneSkyKey: 'SECTOR_ROOM_3',
@@ -2286,14 +2300,22 @@ export class CorridorBuilder {
     root.add(invisibleFloor);
     walkableMeshes.push(invisibleFloor);
 
-    // Feathered Star-Glass Observatory floor disk with graceful starlight drifts to the 3 Sector portals
+    // Feathered Star-Glass Observatory floor disk with clean radial starlight drifts pointing strictly to the panoramic stations
     const observatoryTex = createStarGlassObservatoryTexture(
       primaryHex,
       secondaryHex,
-      [-Math.PI * 0.255, 0, Math.PI * 0.255]
+      [
+        -Math.PI * 0.46,
+        -Math.PI * 0.34,
+        -Math.PI * 0.16,
+        0,
+        Math.PI * 0.16,
+        Math.PI * 0.34,
+        Math.PI * 0.46,
+      ]
     );
     const observatoryFloor = new THREE.Mesh(
-      new THREE.CircleGeometry(14.5, 64),
+      new THREE.CircleGeometry(17.5, 64),
       new THREE.MeshBasicMaterial({
         map: observatoryTex,
         transparent: true,
@@ -2306,92 +2328,180 @@ export class CorridorBuilder {
     observatoryFloor.name = 'threshold_observatory_floor';
     root.add(observatoryFloor);
 
-    // Subtle feathered stardust aura where player steps forward & gazes upward
+    // Subtle feathered stardust ring guiding first forward step
     const floorRing = new THREE.Mesh(
-      new THREE.CircleGeometry(2.35, 48),
+      new THREE.CircleGeometry(1.95, 48),
       new THREE.MeshBasicMaterial({
         color: primaryHex,
         map: getSharedMoveHaloTexture(),
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.32,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     floorRing.rotation.x = -Math.PI * 0.5;
-    floorRing.position.set(0, 0.018, 1.8);
+    floorRing.position.set(0, 0.016, 1.8);
     floorRing.name = 'onboarding_move_ring';
     root.add(floorRing);
 
-    // 2. Ritual Sign Constellations across the celestial dome (3 draw calls total)
-    buildThresholdConstellations(root, 26.5);
-
-    // 3. Audio-Reactive Iridescent Bubbles & Celestial Particles Floating in Open Space
-    buildAudioReactiveBubblesAndParticles({
+    // 2. Unobstructed Central 00 Intro Screen + Left Music Wing + Right 24+1 Wing
+    buildThresholdSpatialArchitecture({
       root,
-      radiusX: 10.5,
-      radiusZ: 10.5,
-      minY: 1.2,
-      maxY: 7.5,
-      bubbleCount: 12,
-      particleCount: 180,
+      primaryHex,
+      secondaryHex,
+      registerTarget: (mesh, target) => registerTarget(mesh, target),
     });
 
-    // 4. Floating Stargate Apertures: Sector I (Ascent), Sector II (Descent), Sector III (Deep Field)
-    // Pure floating weightless orbital stargates: ZERO pedestals, ZERO hanging legs!
+    // 3. High Celestial Ritual Constellations above the horizon (2 draw calls total)
+    buildThresholdConstellations(root, 27.5);
+
+    // 4. Serene Sparse Starfield Particles in Open Space (zero foreground visual noise)
+    buildAudioReactiveBubblesAndParticles({
+      root,
+      radiusX: 14.0,
+      radiusZ: 14.0,
+      minY: 2.2,
+      maxY: 9.0,
+      bubbleCount: 0,
+      particleCount: 90,
+    });
+
+    // 5. Floating Stargate Apertures in Wide Unobstructed Semicircle Around Center Intro Screen
     const atriumGroup = new THREE.Group();
     atriumGroup.name = 'threshold_atrium_reveal_group';
     root.add(atriumGroup);
 
-    const cosmicDoorsSpec: Array<{
-      segment: 1 | 2 | 3;
-      x: number;
-      z: number;
-      rotY: number;
-      branch: CorridorBranch;
-      title: string;
-      subtitle: string;
-    }> = [
+    type ThresholdSectorDoorSpec =
+      | {
+          kind: 'segment-portal';
+          segment: 1 | 2 | 3;
+          x: number;
+          z: number;
+          rotY: number;
+          branch: CorridorBranch;
+          symbol: string;
+          title: string;
+          subtitle: string;
+          accentHex: string;
+          plasmaHex: string;
+        }
+      | {
+          kind: 'corridor-door';
+          roomId: string;
+          x: number;
+          z: number;
+          rotY: number;
+          branch: CorridorBranch;
+          symbol: string;
+          title: string;
+          subtitle: string;
+          accentHex: string;
+          plasmaHex: string;
+        };
+
+    const cosmicDoorsSpec: ThresholdSectorDoorSpec[] = [
       {
+        kind: 'segment-portal',
         segment: 1,
-        x: -8.8,
-        z: -8.5,
-        rotY: Math.PI * 0.28,
+        x: -10.8,
+        z: -3.2,
+        rotY: 0.66,
         branch: 'ascend',
-        title: '▲ ASCENT · SECTOR I',
-        subtitle: 'Embody · Grow (Rooms 01–11)',
+        symbol: 'A',
+        title: 'SECTOR A · 01–11',
+        subtitle: 'The Source Code',
+        accentHex: SECTOR_HALL_META[1].accentHex,
+        plasmaHex: SECTOR_HALL_META[1].plasmaHex,
       },
       {
+        kind: 'segment-portal',
         segment: 2,
-        x: 0,
-        z: -11.5,
-        rotY: 0,
+        x: -5.6,
+        z: -8.2,
+        rotY: 0.34,
         branch: 'descend',
-        title: '▼ DESCENT · SECTOR II',
-        subtitle: 'Search · Explore (Rooms 12–19)',
+        symbol: 'B',
+        title: 'SECTOR B · 12–19',
+        subtitle: 'Operating System',
+        accentHex: SECTOR_HALL_META[2].accentHex,
+        plasmaHex: SECTOR_HALL_META[2].plasmaHex,
       },
       {
+        kind: 'segment-portal',
         segment: 3,
-        x: 8.8,
-        z: -8.5,
-        rotY: -Math.PI * 0.28,
+        x: 5.6,
+        z: -8.2,
+        rotY: -0.34,
         branch: 'ascend',
-        title: '◈ SECTOR III · DEEP FIELD',
-        subtitle: 'Cosmic Horizons (Rooms 20–25)',
+        symbol: 'C',
+        title: 'SECTOR C · 20–24',
+        subtitle: 'The Upgrade',
+        accentHex: SECTOR_HALL_META[3].accentHex,
+        plasmaHex: SECTOR_HALL_META[3].plasmaHex,
+      },
+      {
+        kind: 'corridor-door',
+        roomId: 'ROOM_025',
+        x: 10.8,
+        z: -3.2,
+        rotY: -0.66,
+        branch: 'ascend',
+        symbol: 'D',
+        title: '25 · THE MIRROR',
+        subtitle: 'Carrier Element',
+        accentHex: '#f5d98a',
+        plasmaHex: '#9d4edd',
       },
     ];
 
+    // 6. South Orbital Portal: Direct Walkable Entrance to the 3D Exhibition Gallery (25 Artworks)
+    const galleryPortal = buildRoundPortalNode({
+      x: 0,
+      y: 2.2,
+      z: 12.6,
+      rotY: Math.PI,
+      targetId: 'THRESHOLD_GALLERY_PORTAL',
+      node: {
+        id: 'EXHIBITION_GALLERY',
+        symbol: '❖',
+        title: '3D ART GALLERY',
+        titleRu: '3D ГАЛЕРЕЯ',
+        dimension: '25 UNCROPED WORKS',
+        dimensionRu: '25 КАРТИН',
+        branch: 'ascend',
+        segment: 1,
+        status: 'ready',
+      } as unknown as WorldGraphNode,
+      visited: false,
+      accentHex: '#e5c158',
+      plasmaHex: '#00d0ff',
+      phaseSeed: 9.4,
+    });
+    atriumGroup.add(galleryPortal);
+    registerTarget(galleryPortal, {
+      id: 'THRESHOLD_GALLERY_PORTAL',
+      kind: 'gallery-portal',
+      title: '❖ 3D Exhibition Gallery',
+      titleRu: '❖ 3D Выставочная галерея',
+      subtitle: 'Walk All 25 Uncropped Artworks',
+      subtitleRu: 'Все 25 картин в 3D пространстве',
+    });
+
     buildPortalFloorTetherHalos(
       atriumGroup,
-      cosmicDoorsSpec.map((s) => ({ x: s.x, z: s.z })),
+      [...cosmicDoorsSpec.map((s) => ({ x: s.x, z: s.z })), { x: 0, z: 12.6 }],
       primaryHex,
-      0.3
+      0.24
     );
 
     cosmicDoorsSpec.forEach((spec, idx) => {
-      const meta = SECTOR_HALL_META[spec.segment];
-      const targetId = `THRESHOLD_SECTOR_${spec.segment}`;
+      const targetId =
+        spec.kind === 'corridor-door'
+          ? `THRESHOLD_SECTOR_D_${spec.roomId}`
+          : `THRESHOLD_SECTOR_${spec.segment}`;
+
       const portalGroup = buildRoundPortalNode({
         x: spec.x,
         y: 2.2,
@@ -2399,33 +2509,48 @@ export class CorridorBuilder {
         rotY: spec.rotY,
         targetId,
         node: {
-          id: `SECTOR_${spec.segment}`,
-          symbol: meta.symbol,
+          id: spec.kind === 'corridor-door' ? spec.roomId : `SECTOR_${spec.segment}`,
+          symbol: spec.symbol,
           title: spec.title,
           titleRu: spec.title,
           dimension: spec.subtitle,
           dimensionRu: spec.subtitle,
           branch: spec.branch,
-          segment: spec.segment,
+          segment: spec.kind === 'corridor-door' ? 3 : spec.segment,
           status: 'ready',
         } as unknown as WorldGraphNode,
         visited: false,
-        accentHex: meta.accentHex,
-        plasmaHex: meta.plasmaHex,
+        accentHex: spec.accentHex,
+        plasmaHex: spec.plasmaHex,
         phaseSeed: idx * 1.618,
       });
 
       atriumGroup.add(portalGroup);
-      registerTarget(portalGroup, {
-        id: targetId,
-        kind: 'segment-portal',
-        branch: spec.branch,
-        segment: spec.segment,
-        title: spec.title,
-        titleRu: spec.title,
-        subtitle: spec.subtitle,
-        subtitleRu: spec.subtitle,
-      });
+      if (spec.kind === 'corridor-door') {
+        registerTarget(portalGroup, {
+          id: targetId,
+          kind: 'corridor-door',
+          roomId: spec.roomId,
+          status: 'ready',
+          branch: spec.branch,
+          segment: 3,
+          title: spec.title,
+          titleRu: spec.title,
+          subtitle: spec.subtitle,
+          subtitleRu: spec.subtitle,
+        });
+      } else {
+        registerTarget(portalGroup, {
+          id: targetId,
+          kind: 'segment-portal',
+          branch: spec.branch,
+          segment: spec.segment,
+          title: spec.title,
+          titleRu: spec.title,
+          subtitle: spec.subtitle,
+          subtitleRu: spec.subtitle,
+        });
+      }
     });
   }
 
@@ -2456,8 +2581,15 @@ export class CorridorBuilder {
     const centroid = spectrum.spectralCentroid;
     const energy = spectrum.overallEnergy;
 
-    // Update Threshold ritual sky constellations with gentle music-responsive breath
+    // Update Threshold ritual sky constellations & observatory wing monuments smoothly
     updateThresholdConstellations(root, timeSec, energy, reducedMotion);
+    updateSpatialMonuments(
+      root,
+      timeSec,
+      energy,
+      reducedMotion,
+      hoveredTargetId
+    );
 
     // Compute smooth bounded frame delta `dt` from `timeSec` stored on `root.userData`
     const prevTime =
@@ -3086,8 +3218,163 @@ export class CorridorBuilder {
     floorRing.position.set(0, 0.018, 0);
     root.add(floorRing);
 
+    // 1.5 Distinct Sector Architecture (2–3 merged draw calls per Sector, zero clones!)
+    const sectorPrimaryParts: THREE.BufferGeometry[] = [];
+    const sectorAccentParts: THREE.BufferGeometry[] = [];
+    const sectorShaftParts: THREE.BufferGeometry[] = [];
+
+    if (segment === 1) {
+      // SECTOR A · THE SOURCE CODE: Warm gold/travertine monumental stone ribs & ascending stepped terrace
+      const terrace1 = new THREE.CylinderGeometry(7.2, 7.8, 0.08, 48);
+      terrace1.translate(0, 0.04, 0);
+      sectorPrimaryParts.push(terrace1);
+
+      const terraceTrim = new THREE.TorusGeometry(7.22, 0.032, 8, 48);
+      terraceTrim.rotateX(Math.PI * 0.5);
+      terraceTrim.translate(0, 0.08, 0);
+      sectorAccentParts.push(terraceTrim);
+
+      for (let i = 0; i < 6; i++) {
+        const ang = -Math.PI * 0.48 + (i / 5) * (Math.PI * 0.96);
+        const rx = Math.sin(ang) * 19.6;
+        const rz = -Math.cos(ang) * 19.6 - 1.5;
+
+        const base = new THREE.BoxGeometry(1.4, 0.7, 1.4);
+        base.rotateY(-ang);
+        base.translate(rx, 0.35, rz);
+        sectorPrimaryParts.push(base);
+
+        const col = new THREE.BoxGeometry(0.75, 11.8, 0.92);
+        col.rotateY(-ang);
+        col.translate(rx, 6.2, rz);
+        sectorPrimaryParts.push(col);
+
+        const cap = new THREE.BoxGeometry(1.05, 0.24, 1.2);
+        cap.rotateY(-ang);
+        cap.translate(rx, 12.15, rz);
+        sectorAccentParts.push(cap);
+      }
+
+      const crownArch = new THREE.TorusGeometry(19.6, 0.26, 10, 64);
+      crownArch.rotateX(Math.PI * 0.5);
+      crownArch.translate(0, 12.3, -1.5);
+      sectorPrimaryParts.push(crownArch);
+
+      // Warm ascending vertical light shafts
+      for (const sx of [-5.5, 0, 5.5]) {
+        const p1 = new THREE.PlaneGeometry(3.4, 13.5);
+        p1.translate(sx, 6.75, -5.0);
+        sectorShaftParts.push(p1);
+      }
+    } else if (segment === 2) {
+      // SECTOR B · OPERATING SYSTEM: Dark reflective obsidian slabs, cyan conduits & submerged mirror ring
+      const basinRing = new THREE.TorusGeometry(9.6, 0.055, 8, 64);
+      basinRing.rotateX(Math.PI * 0.5);
+      basinRing.translate(0, 0.03, -1.5);
+      sectorAccentParts.push(basinRing);
+
+      for (let i = 0; i < 8; i++) {
+        const ang = -Math.PI * 0.48 + (i / 7) * (Math.PI * 0.96);
+        const rx = Math.sin(ang) * 19.8;
+        const rz = -Math.cos(ang) * 19.8 - 1.5;
+
+        const slab = new THREE.BoxGeometry(1.05, 10.6, 0.34);
+        slab.rotateY(-ang);
+        slab.translate(rx, 5.3, rz);
+        sectorPrimaryParts.push(slab);
+
+        const conduit = new THREE.BoxGeometry(0.08, 9.6, 0.42);
+        conduit.rotateY(-ang);
+        conduit.translate(rx, 5.1, rz);
+        sectorAccentParts.push(conduit);
+      }
+
+      // Cantilevered angular upper data ring
+      const hexRing = new THREE.TorusGeometry(19.6, 0.16, 6, 8);
+      hexRing.rotateX(Math.PI * 0.5);
+      hexRing.translate(0, 10.8, -1.5);
+      sectorAccentParts.push(hexRing);
+
+      for (const sx of [-7.0, 0, 7.0]) {
+        const p1 = new THREE.PlaneGeometry(2.6, 12.0);
+        p1.translate(sx, 6.0, -3.5);
+        sectorShaftParts.push(p1);
+      }
+    } else {
+      // SECTOR C · THE UPGRADE & MIRROR: Violet-gold astronomical transit arches & reflective mirror axis
+      const mirrorDais = new THREE.CylinderGeometry(5.6, 6.0, 0.09, 48);
+      mirrorDais.translate(0, 0.045, -1.5);
+      sectorPrimaryParts.push(mirrorDais);
+
+      const mirrorTrim = new THREE.TorusGeometry(5.62, 0.035, 8, 48);
+      mirrorTrim.rotateX(Math.PI * 0.5);
+      mirrorTrim.translate(0, 0.09, -1.5);
+      sectorAccentParts.push(mirrorTrim);
+
+      // Sweeping overhead observatory transit meridian ribs crossing the zenith
+      for (const tilt of [-0.42, 0, 0.42]) {
+        const rib = new THREE.TorusGeometry(18.6, 0.18, 10, 64, Math.PI);
+        rib.rotateY(tilt);
+        rib.translate(0, 0.2, -1.5);
+        sectorPrimaryParts.push(rib);
+
+        const goldRib = new THREE.TorusGeometry(18.35, 0.042, 8, 64, Math.PI);
+        goldRib.rotateY(tilt);
+        goldRib.translate(0, 0.2, -1.5);
+        sectorAccentParts.push(goldRib);
+      }
+
+      for (const sx of [-4.5, 4.5]) {
+        const p1 = new THREE.PlaneGeometry(3.2, 13.8);
+        p1.translate(sx, 6.9, -4.5);
+        sectorShaftParts.push(p1);
+      }
+    }
+
+    const sectorStoneColor =
+      segment === 1 ? '#201912' : segment === 2 ? '#080e1a' : '#140f24';
+    const sectorStoneMat = new THREE.MeshStandardMaterial({
+      color: sectorStoneColor,
+      roughness: segment === 2 ? 0.18 : 0.42,
+      metalness: segment === 2 ? 0.86 : 0.62,
+    });
+    root.add(
+      new THREE.Mesh(mergeBufferGeometries(sectorPrimaryParts), sectorStoneMat)
+    );
+
+    const sectorTrimColor =
+      segment === 1 ? '#e5c158' : segment === 2 ? '#00d0ff' : '#b06bff';
+    root.add(
+      new THREE.Mesh(
+        mergeBufferGeometries(sectorAccentParts),
+        new THREE.MeshStandardMaterial({
+          color: sectorTrimColor,
+          emissive: sectorTrimColor,
+          emissiveIntensity: 0.48,
+          roughness: 0.2,
+          metalness: 0.88,
+        })
+      )
+    );
+
+    if (sectorShaftParts.length > 0) {
+      root.add(
+        new THREE.Mesh(
+          mergeBufferGeometries(sectorShaftParts),
+          new THREE.MeshBasicMaterial({
+            color: sectorTrimColor,
+            map: getSharedLightShaftTexture(),
+            transparent: true,
+            opacity: 0.14,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          })
+        )
+      );
+    }
+
     // 2. Audio-Reactive Iridescent Soap Bubbles & Soft Spherical Multi-Colored Particles
-    // Floating freely in the celestial void
     buildAudioReactiveBubblesAndParticles({
       root,
       radiusX: 12.0,

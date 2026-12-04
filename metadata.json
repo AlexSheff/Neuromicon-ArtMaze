@@ -1,6 +1,6 @@
 {
   "name": "Neuromicon ArtMaze",
-  "description": "A modular WebXR and desktop 3D multidimensional labyrinth of independent rooms, framed artworks, doors, and void spaces.",
+  "description": "Walkable WebXR and desktop 3D universe of Neuromicon: four sectors, 25 art-and-music chambers, the 22-track album, E = M × C² philosophy, and official signal network.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

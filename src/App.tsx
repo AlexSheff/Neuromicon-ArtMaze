@@ -4,14 +4,22 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import {
+  getWeeklyEpochSnapshot,
+  NEUROMICON_IDENTITY,
+  NEUROMICON_LINKS,
+  NEUROMICON_SECTORS,
+} from './data/neuromiconCatalog';
 import { webxrManager } from './engine/xr/webxrManager';
-import { t } from './i18n/strings';
+import { Locale, t } from './i18n/strings';
 import { onboardingFSM } from './onboarding/onboardingFSM';
+import { HubPlayerState, hubPlayerState } from './state/playerState';
 import { spatialAudioSystem } from './systems/audio/spatialAudioSystem';
-import { hubPlayerState } from './state/playerState';
 import { playerStateStore } from './systems/state/playerStateStore';
 import { PlayerState, VoidType } from './types/artmaze';
+import { ActiveObservatoryTab } from './ui/ChannelArchiveModal';
 import { LabyrinthViewport } from './ui/LabyrinthViewport';
+import { QuestTheatreModal } from './ui/QuestTheatreModal';
 import { RoomManifestsExplorer } from './ui/RoomManifestsExplorer';
 import { RoomValidatorPanel } from './ui/RoomValidatorPanel';
 import { TransformationProtocolPanel } from './ui/TransformationProtocolPanel';
@@ -24,39 +32,112 @@ type ActiveSection =
   | 'registry'
   | 'validator';
 
+const ENTRY_ECOSYSTEM_LINKS = [
+  { label: 'YouTube @Neuromicon', url: NEUROMICON_LINKS.youtube },
+  { label: 'Spotify', url: NEUROMICON_LINKS.spotify },
+  { label: 'Apple Music', url: NEUROMICON_LINKS.appleMusic },
+  { label: 'Push.fm', url: NEUROMICON_LINKS.pushFm },
+  { label: 'Portal', url: NEUROMICON_LINKS.portal },
+  { label: 'Telegram', url: NEUROMICON_LINKS.telegram },
+  { label: 'GitHub', url: NEUROMICON_LINKS.github },
+  { label: 'Patreon', url: NEUROMICON_LINKS.patreon },
+];
+
 export default function App() {
   const [hasEnteredWorld, setHasEnteredWorld] = useState<boolean>(false);
+  const [initialObservatoryTab, setInitialObservatoryTab] =
+    useState<ActiveObservatoryTab>('none');
+  const [entryTheatreIndex, setEntryTheatreIndex] = useState<number | null>(
+    null
+  );
   const [vrSupported, setVrSupported] = useState<boolean>(false);
   const [activeSection, setActiveSection] =
     useState<ActiveSection>('labyrinth');
   const [playerState, setPlayerState] = useState<PlayerState>(() =>
     playerStateStore.getState()
   );
+  const [hubState, setHubState] = useState<HubPlayerState>(() =>
+    hubPlayerState.getState()
+  );
+  const [epoch, setEpoch] = useState(() => getWeeklyEpochSnapshot());
+  const [showIdentityForm, setShowIdentityForm] = useState<boolean>(false);
+  const [callsignDraft, setCallsignDraft] = useState<string>(
+    () => hubPlayerState.getState().travelerCallsign ?? ''
+  );
+  const [stateDraft, setStateDraft] = useState<string>(
+    () => hubPlayerState.getState().travelerState ?? ''
+  );
+
+  const loc: Locale = hubState.locale ?? 'en';
+  const isRu = loc === 'ru';
 
   useEffect(() => {
     void webxrManager.checkSupport().then((supported) => {
       setVrSupported(supported);
     });
-    return playerStateStore.subscribe((next) => {
+    const offPlayer = playerStateStore.subscribe((next) => {
       setPlayerState(next);
     });
+    const offHub = hubPlayerState.subscribe((next) => {
+      setHubState(next);
+    });
+    return () => {
+      offPlayer();
+      offHub();
+    };
   }, []);
 
-  /**
-   * §2.1 Entry Sequence: Single user gesture that unlocks WebAudio, advances Onboarding FSM,
-   * and (if VR button clicked) starts the immersive-vr WebXR session synchronously within user activation.
-   */
-  const handleEnterWorld = async (startVR: boolean) => {
+  useEffect(() => {
+    if (hasEnteredWorld) return;
+    const id = window.setInterval(() => {
+      setEpoch(getWeeklyEpochSnapshot());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [hasEnteredWorld]);
+
+  const handleEnterWorld = async (
+    startVR: boolean,
+    openTab: ActiveObservatoryTab = 'none'
+  ) => {
     spatialAudioSystem.start();
     onboardingFSM.startFromEntryGesture();
+    setInitialObservatoryTab(openTab);
     setHasEnteredWorld(true);
     if (startVR) {
       await webxrManager.toggleVRSession();
     }
   };
 
+  const handleEnterGallery = () => {
+    spatialAudioSystem.start();
+    onboardingFSM.startFromEntryGesture();
+    hubPlayerState.enterGallery();
+    setInitialObservatoryTab('none');
+    setHasEnteredWorld(true);
+    setActiveSection('labyrinth');
+  };
+
   const handleEnterRoom = (roomId: string) => {
+    spatialAudioSystem.start();
+    onboardingFSM.startFromEntryGesture();
     hubPlayerState.enterRoom(roomId);
+    setInitialObservatoryTab('none');
+    setHasEnteredWorld(true);
+    setActiveSection('labyrinth');
+  };
+
+  const handleEnterSectorFromLanding = (
+    sector: (typeof NEUROMICON_SECTORS)[number]
+  ) => {
+    spatialAudioSystem.start();
+    onboardingFSM.startFromEntryGesture();
+    if (sector.directRoomId) {
+      hubPlayerState.enterRoom(sector.directRoomId);
+    } else {
+      hubPlayerState.setCorridorSegment(sector.branch, sector.segment);
+    }
+    setInitialObservatoryTab('none');
+    setHasEnteredWorld(true);
     setActiveSection('labyrinth');
   };
 
@@ -65,104 +146,264 @@ export default function App() {
     setActiveSection('labyrinth');
   };
 
+  const handleBindIdentity = (e: React.FormEvent) => {
+    e.preventDefault();
+    hubPlayerState.setTravelerIdentity(callsignDraft, stateDraft);
+    setShowIdentityForm(false);
+  };
+
   return (
-    <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#0b0a09] text-[#e8e2d5] flex flex-col">
-      {/* §2.1 Minimal Pre-World Entry Screen (English-only: Title + Enter + conditional VR button) */}
+    <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#03050a] text-[#e8e2d5] flex flex-col">
       {!hasEnteredWorld && (
-        <div className="artmaze-entry fixed inset-0 z-50 text-[#f3ede2] select-none overflow-hidden">
+        <div className="artmaze-entry fixed inset-0 z-50 text-[#f3ede2] select-none overflow-y-auto">
           <div className="artmaze-entry__grid pointer-events-none absolute inset-0" />
           <div className="artmaze-entry__glow artmaze-entry__glow--gold pointer-events-none absolute" />
           <div className="artmaze-entry__glow artmaze-entry__glow--blue pointer-events-none absolute" />
 
-          <div className="relative z-10 mx-auto flex min-h-full w-full max-w-[1440px] flex-col px-6 py-6 sm:px-10 sm:py-8 lg:px-16">
-            <header className="flex items-center justify-between border-b border-white/10 pb-5">
-              <div className="flex items-center gap-3">
-                <span className="artmaze-entry__sigil grid size-10 place-items-center rounded-full border border-[#d8bd80]/45 text-lg text-[#e7d5a9]">◈</span>
-                <div>
-                  <div className="font-mono text-[11px] font-semibold tracking-[0.24em] text-[#f0e9dc]">NEUROMICON</div>
-                  <div className="mt-1 font-mono text-[9px] tracking-[0.2em] text-[#a8a5a0]">SPATIAL ART EXPERIENCE</div>
+          <div className="relative z-10 mx-auto flex min-h-full w-full max-w-[1360px] flex-col px-5 py-5 sm:px-10 sm:py-7 lg:px-16">
+            {/* Minimal Top Header */}
+            <header className="space-y-3 border-b border-white/10 pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5">
+                  <span className="artmaze-entry__sigil grid size-10 place-items-center rounded-full border border-[#00d0ff]/50 text-lg text-[#00d0ff]">
+                    ◈
+                  </span>
+                  <div>
+                    <div className="font-mono text-[11px] font-semibold tracking-[0.24em] text-[#f0e9dc]">
+                      {NEUROMICON_IDENTITY.brand}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] tracking-[0.18em] text-[#9fb1c8]">
+                      {`${NEUROMICON_IDENTITY.equation} · ${NEUROMICON_IDENTITY.signature}`}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 font-mono text-[10px]">
+                  <div className="hidden sm:flex items-center gap-2 rounded border border-white/12 bg-[#040812] px-3 py-1.5">
+                    <span className="text-[#00d0ff]">{`EPOCH #${epoch.epochNumber}`}</span>
+                    <span className="text-white/25">·</span>
+                    <span className="text-[#e6edf7]">
+                      {`${epoch.days}D ${epoch.hours}:${epoch.minutes}:${epoch.seconds}`}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      hubPlayerState.setLocale(loc === 'en' ? 'ru' : 'en')
+                    }
+                    className="rounded border border-white/15 bg-[#040812] px-3 py-1.5 text-[#e5c158] hover:border-[#e5c158]"
+                  >
+                    {loc === 'en' ? 'EN / RU' : 'RU / EN'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowIdentityForm((prev) => !prev)}
+                    className="rounded border border-[#e5c158]/45 bg-[#040812] px-3 py-1.5 text-[#f5d98a] hover:border-[#e5c158] transition-colors"
+                  >
+                    {hubState.travelerCallsign
+                      ? hubState.travelerCallsign.toUpperCase()
+                      : isRu
+                      ? 'КТО ВЫ?'
+                      : 'CARRIER ID'}
+                  </button>
                 </div>
               </div>
-              <div className="hidden items-center gap-2 font-mono text-[10px] tracking-[0.15em] text-[#b9c0cb] sm:flex">
-                <span className="size-1.5 rounded-full bg-[#8bd7c4] shadow-[0_0_12px_#8bd7c4]" />
-                DESKTOP <span className="text-white/25">/</span> WEBXR
-              </div>
+
+              {showIdentityForm && (
+                <form
+                  onSubmit={handleBindIdentity}
+                  className="flex flex-wrap items-center gap-2 rounded border border-[#00d0ff]/35 bg-[#040812] p-3"
+                >
+                  <input
+                    type="text"
+                    value={callsignDraft}
+                    onChange={(e) => setCallsignDraft(e.target.value)}
+                    placeholder={
+                      isRu ? 'Имя или позывной...' : 'Callsign or name...'
+                    }
+                    className="min-w-[160px] flex-1 rounded border border-white/15 bg-black/60 px-3 py-1.5 text-xs text-white focus:border-[#00d0ff] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={stateDraft}
+                    onChange={(e) => setStateDraft(e.target.value)}
+                    placeholder={
+                      isRu ? 'Текущее состояние...' : 'Current state...'
+                    }
+                    className="min-w-[160px] flex-1 rounded border border-white/15 bg-black/60 px-3 py-1.5 text-xs text-white focus:border-[#00d0ff] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded bg-[#00d0ff] px-4 py-1.5 font-mono text-[10px] font-bold tracking-wider text-[#03070e]"
+                  >
+                    {isRu ? 'СОХРАНИТЬ' : 'BIND CARRIER'}
+                  </button>
+                  {hubState.travelerCallsign && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hubPlayerState.resetTravelerIdentity();
+                        setCallsignDraft('');
+                        setStateDraft('');
+                        setShowIdentityForm(false);
+                      }}
+                      className="rounded border border-white/15 px-3 py-1.5 font-mono text-[10px] text-[#9fb1c8] hover:text-white"
+                    >
+                      {isRu ? 'СБРОСИТЬ' : 'RESET'}
+                    </button>
+                  )}
+                </form>
+              )}
             </header>
 
-            <div className="grid flex-1 items-center gap-12 py-12 lg:grid-cols-[minmax(0,1fr)_minmax(250px,390px)] lg:gap-16">
-              <section className="max-w-3xl">
-                <p className="mb-5 flex items-center gap-3 font-mono text-[10px] font-semibold tracking-[0.28em] text-[#d6bd88] sm:text-xs">
-                  <span className="h-px w-8 bg-[#d6bd88]/70" />
-                  A LABYRINTH OF ART, SPACE & SOUND
+            {/* Main Hero + Compact Sector Card */}
+            <div className="grid flex-1 items-center gap-10 py-8 lg:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] lg:gap-14">
+              <section className="max-w-2xl">
+                <p className="mb-4 font-mono text-[10px] font-semibold tracking-[0.24em] text-[#00d0ff]">
+                  PROTOCOL 24+1 · WEBXR &amp; 3D UNIVERSE
                 </p>
-                <h1 className="font-display text-[clamp(3.25rem,9vw,7.5rem)] font-medium leading-[0.88] tracking-[0.035em] text-[#f7f2e9]">
-                  NEURO<span className="text-[#d8bd80]">MICON</span>
-                  <span className="mt-3 block font-sans text-[0.24em] font-light tracking-[0.42em] text-[#b9c4d6] sm:text-[0.2em]">ARTMAZE</span>
+                <h1 className="font-display text-[clamp(2.8rem,8vw,6.2rem)] font-medium leading-[0.88] tracking-[0.035em] text-[#f7f2e9]">
+                  NEURO<span className="text-[#00d0ff]">MICON</span>
                 </h1>
-                <p className="mt-8 max-w-xl text-base leading-7 text-[#c0c2c8] sm:text-lg sm:leading-8">
-                  Step into a living gallery. Follow the music through distant nebulae, monumental rooms and artworks that change when you look away.
+                <p className="mt-5 max-w-lg text-base leading-7 text-[#c6cedb]">
+                  {t('entry.subtitle', loc)}
                 </p>
 
-                <div className="mt-9 flex flex-wrap items-center gap-3">
+                <div className="mt-8 flex flex-wrap items-center gap-3">
                   <button
-                    onClick={() => void handleEnterWorld(false)}
-                    className="group inline-flex min-h-14 items-center gap-8 rounded-full bg-[#dfc48b] px-7 font-mono text-xs font-bold tracking-[0.16em] text-[#11131a] shadow-[0_8px_40px_rgba(223,196,139,0.22)] transition hover:-translate-y-0.5 hover:bg-[#f0d9a6] hover:shadow-[0_12px_48px_rgba(223,196,139,0.3)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#dfc48b]"
+                    onClick={() => void handleEnterWorld(false, 'none')}
+                    className="group inline-flex min-h-12 items-center gap-4 rounded-md bg-[#00d0ff] px-6 font-mono text-xs font-bold tracking-[0.12em] text-[#03070e] shadow-[0_8px_32px_rgba(0,208,255,0.2)] transition hover:-translate-y-0.5 hover:bg-[#5ce0ff]"
                   >
-                    {t('entry.enter', 'en').toUpperCase()}
-                    <span aria-hidden="true" className="text-lg transition-transform group-hover:translate-x-1">↗</span>
+                    {t('entry.enter_world', loc).toUpperCase()}
+                    <span aria-hidden="true">↗</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleEnterGallery}
+                    className="inline-flex min-h-12 items-center gap-2 rounded-md border border-[#e5c158]/55 bg-[#070b14] px-5 font-mono text-xs font-semibold tracking-[0.1em] text-[#f5d98a] transition hover:border-[#e5c158]"
+                  >
+                    {`◈ ${t('entry.enter_gallery', loc).toUpperCase()}`}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEntryTheatreIndex(0)}
+                    className="inline-flex min-h-12 items-center gap-2 rounded-md border border-white/20 bg-[#070b14] px-4 font-mono text-xs font-semibold text-white transition hover:border-[#00d0ff]"
+                  >
+                    {`▶ ${t('entry.watch_intro', loc)}`}
                   </button>
 
                   {vrSupported && (
                     <button
-                      onClick={() => void handleEnterWorld(true)}
-                      className="inline-flex min-h-14 items-center gap-3 rounded-full border border-white/20 bg-white/[0.045] px-6 font-mono text-xs font-semibold tracking-[0.14em] text-[#e8e3da] transition hover:border-[#d8bd80]/60 hover:bg-white/[0.09] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#dfc48b]"
+                      onClick={() => void handleEnterWorld(true, 'none')}
+                      className="inline-flex min-h-12 items-center gap-2 rounded-md border border-[#27e08a]/50 px-4 font-mono text-xs font-semibold text-[#8df2c2] transition hover:border-[#27e08a]"
                     >
-                      <span className="text-[#d8bd80]">◉</span>
-                      ENTER IN {t('entry.vr', 'en').toUpperCase()}
+                      {`VR`}
                     </button>
                   )}
                 </div>
 
-                <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[10px] tracking-[0.08em] text-[#aeb2bb]">
-                  <span><kbd className="mr-1.5 rounded border border-white/20 px-1.5 py-0.5 text-[#eee7d8]">WASD</kbd> MOVE</span>
-                  <span><kbd className="mr-1.5 rounded border border-white/20 px-1.5 py-0.5 text-[#eee7d8]">MOUSE</kbd> LOOK</span>
-                  <span>GAMEPAD + HEADSET READY</span>
+                <div className="mt-7 flex flex-wrap gap-x-5 gap-y-1 font-mono text-[10px] text-[#8fa1b8]">
+                  <span>{isRu ? 'WASD · Шаг' : 'WASD · Walk'}</span>
+                  <span>{isRu ? 'Мышь / свайп · Обзор' : 'Drag · Look'}</span>
+                  <span>
+                    {isRu
+                      ? 'Клик · Картина или портал'
+                      : 'Click · Artwork or Portal'}
+                  </span>
                 </div>
               </section>
 
-              <aside className="artmaze-entry__orbit relative mx-auto hidden aspect-square w-full max-w-[350px] lg:block" aria-label="A map of the three connected sectors">
-                <div className="absolute inset-[8%] rounded-full border border-white/10" />
-                <div className="absolute inset-[20%] rounded-full border border-[#d8bd80]/20" />
-                <div className="absolute inset-[34%] rounded-full border border-[#91b9df]/20" />
-                <div className="artmaze-entry__orbit-core absolute left-1/2 top-1/2 grid size-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-[#e5d3a5]/55 bg-[#11151d]/75 text-3xl text-[#ead8a8] shadow-[0_0_65px_rgba(140,165,201,0.2)]">◈</div>
-                <span className="artmaze-entry__orbit-dot artmaze-entry__orbit-dot--one absolute left-[19%] top-[27%]" />
-                <span className="artmaze-entry__orbit-dot artmaze-entry__orbit-dot--two absolute right-[16%] top-[37%]" />
-                <span className="artmaze-entry__orbit-dot artmaze-entry__orbit-dot--three absolute bottom-[15%] left-[42%]" />
-                <div className="absolute left-0 top-[23%] rounded-full border border-white/10 bg-[#11141a]/80 px-3 py-1.5 font-mono text-[9px] tracking-[0.16em] text-[#d7c89f]">ASCENT</div>
-                <div className="absolute right-0 top-[35%] rounded-full border border-white/10 bg-[#11141a]/80 px-3 py-1.5 font-mono text-[9px] tracking-[0.16em] text-[#a7c9e5]">DEEP FIELD</div>
-                <div className="absolute bottom-[10%] left-[32%] rounded-full border border-white/10 bg-[#11141a]/80 px-3 py-1.5 font-mono text-[9px] tracking-[0.16em] text-[#dbc2a1]">DESCENT</div>
-                <div className="absolute inset-0 animate-[spin_48s_linear_infinite] rounded-full border border-dashed border-white/[0.08] motion-reduce:animate-none" />
+              <aside
+                className="relative mx-auto w-full max-w-[400px] rounded-lg border border-white/12 bg-[#060913]/92 p-5"
+                aria-label="Neuromicon four sectors"
+              >
+                <div className="flex items-center justify-between font-mono text-[10px] tracking-[0.18em] text-[#9fb1c8]">
+                  <span>{isRu ? '4 СЕКТОРА · 25 ЗАЛОВ' : '4 SECTORS · 25 NODES'}</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleEnterWorld(false, 'archive')}
+                    className="text-[#00d0ff] hover:underline"
+                  >
+                    {`${t('nav.map', loc)} →`}
+                  </button>
+                </div>
+
+                <div className="mt-3.5 space-y-2 border-t border-white/10 pt-3.5">
+                  {NEUROMICON_SECTORS.map((sec) => (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => handleEnterSectorFromLanding(sec)}
+                      className="w-full flex items-center justify-between gap-3 rounded border border-white/10 bg-[#04070e] px-3.5 py-2.5 text-left hover:border-white/30 transition-colors"
+                    >
+                      <div>
+                        <div
+                          className="font-mono text-[10px] font-bold tracking-[0.14em]"
+                          style={{ color: sec.accentHex }}
+                        >
+                          {`${sec.code} · ${sec.rangeLabel}`}
+                        </div>
+                        <div className="text-sm text-[#edf2f8] mt-0.5">
+                          {sec.name}
+                        </div>
+                      </div>
+                      <span className="font-mono text-xs text-[#8fa1b8]">↗</span>
+                    </button>
+                  ))}
+                </div>
               </aside>
             </div>
 
-            <footer className="flex flex-col gap-4 border-t border-white/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap gap-5 font-mono text-[9px] tracking-[0.12em] text-[#b0b2b8] sm:gap-8">
-                <span><strong className="mr-2 text-[#e6d5ad]">1,149</strong>CONNECTED ROOMS</span>
-                <span><strong className="mr-2 text-[#e6d5ad]">LIVE</strong>MUSIC-REACTIVE WORLDS</span>
-                <span><strong className="mr-2 text-[#e6d5ad]">NASA</strong>DEEP-SPACE IMAGERY</span>
-              </div>
-              <span className="font-mono text-[9px] tracking-[0.16em] text-white/35">AN ATELIER FOR OTHER WORLDS</span>
+            <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-4">
+              <nav
+                aria-label="Official Neuromicon Ecosystem"
+                className="flex flex-wrap items-center gap-x-4 gap-y-1.5 font-mono text-[10px] tracking-[0.08em]"
+              >
+                {ENTRY_ECOSYSTEM_LINKS.map((item) => (
+                  <a
+                    key={item.label}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#9fb1c8] transition-colors hover:text-[#00d0ff]"
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+              <span className="font-mono text-[10px] text-[#7c8ca3]">
+                {`${NEUROMICON_IDENTITY.equation} · ${NEUROMICON_IDENTITY.signature}`}
+              </span>
             </footer>
           </div>
         </div>
       )}
+
+      {!hasEnteredWorld && entryTheatreIndex !== null && (
+        <QuestTheatreModal
+          videoIndex={entryTheatreIndex}
+          initialMediaMode="youtube"
+          hubState={hubState}
+          onSelectVideoIndex={(idx) => setEntryTheatreIndex(idx)}
+          onClose={() => setEntryTheatreIndex(null)}
+          onEnterRoom={(roomId) => {
+            setEntryTheatreIndex(null);
+            handleEnterRoom(roomId);
+          }}
+        />
+      )}
+
       {activeSection !== 'labyrinth' && (
-        <header className="h-[54px] flex items-center justify-between px-6 border-b border-white/10 bg-[#0e0d0b] shrink-0">
+        <header className="h-[54px] flex items-center justify-between px-6 border-b border-white/10 bg-[#050811] shrink-0">
           <button
             onClick={() => setActiveSection('labyrinth')}
-            className="font-display text-sm font-semibold tracking-wider text-[#e5c158] hover:text-[#f3ede2]"
+            className="font-display text-sm font-semibold tracking-wider text-[#00d0ff] hover:text-[#f3ede2]"
           >
-            ← Return to Labyrinth
+            {`← ${t('nav.back_world', loc)}`}
           </button>
 
           <nav className="flex items-center gap-5 text-xs font-mono text-[#a89f91]">
@@ -200,37 +441,44 @@ export default function App() {
             </button>
           </nav>
 
-          <span className="px-2.5 py-1 text-xs font-mono text-[#d8cfc0] bg-white/5 border border-white/10 rounded">
-            EN
-          </span>
+          <button
+            type="button"
+            onClick={() =>
+              hubPlayerState.setLocale(loc === 'en' ? 'ru' : 'en')
+            }
+            className="px-2.5 py-1 text-xs font-mono text-[#d8cfc0] bg-white/5 border border-white/10 rounded"
+          >
+            {loc.toUpperCase()}
+          </button>
         </header>
       )}
 
       <main className="flex-1 relative w-full h-full overflow-hidden">
-        {activeSection === 'labyrinth' && (
+        {activeSection === 'labyrinth' && hasEnteredWorld && (
           <LabyrinthViewport
-            lang="en"
+            lang={loc}
             playerState={playerState}
+            initialObservatoryTab={initialObservatoryTab}
             onOpenStudioSection={(sec) => setActiveSection(sec)}
           />
         )}
         {activeSection === 'protocol' && (
           <TransformationProtocolPanel
-            lang="en"
+            lang={loc}
             playerState={playerState}
             onEnterRoom={handleEnterRoom}
           />
         )}
         {activeSection === 'manifests' && (
           <RoomManifestsExplorer
-            lang="en"
+            lang={loc}
             currentRoomId={playerState.currentRoomId}
             onSelectRoom={handleEnterRoom}
           />
         )}
         {activeSection === 'registry' && (
           <WorldRegistryPanel
-            lang="en"
+            lang={loc}
             playerState={playerState}
             onTeleportToRoom={handleEnterRoom}
             onEnterVoid={handleEnterVoid}
@@ -238,7 +486,7 @@ export default function App() {
         )}
         {activeSection === 'validator' && (
           <RoomValidatorPanel
-            lang="en"
+            lang={loc}
             onEnterValidatedRoom={handleEnterRoom}
           />
         )}

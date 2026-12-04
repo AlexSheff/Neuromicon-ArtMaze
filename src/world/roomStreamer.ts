@@ -37,9 +37,6 @@ import { resolveRoomNebulaMapping } from '../systems/sky/nebulaRegistry';
 import { buildProceduralRoom } from './proceduralRoomGenerator';
 import { buildRoundPortalNode } from './hubRotundaBuilder';
 
-const NEUROMICON_CDN_BASE =
-  'https://cdn.jsdelivr.net/gh/AlexSheff/Neuromicon@main';
-
 interface NeuromiconNodeSpec {
   num: string;
   roomId: string;

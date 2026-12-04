@@ -18,6 +18,12 @@ import {
   getRoomV1Manifest,
 } from './roomStreamer';
 import { buildRoundPortalNode } from './hubRotundaBuilder';
+import {
+  buildPhysicalArtInstallation,
+  getSharedLightShaftTexture,
+  mergeArtGeometries,
+} from './artInstallationBuilder';
+import { resolveRoomVisualTheme, RoomVisualTheme } from './roomThemes';
 
 export type RoomShapeArchetype =
   | 'octagonal_sanctuary'
@@ -789,6 +795,154 @@ function buildCentralMachinery(
 }
 
 /**
+ * Builds themed open-vista sanctuary architecture (3 merged draw calls total: stone + trim + light shafts)
+ * so every room feels monumental and grounded while keeping the 4-layer cosmic sky wide open.
+ */
+function buildRoomSanctuaryArchitecture(
+  root: THREE.Group,
+  config: ProceduralRoomConfig,
+  theme: RoomVisualTheme,
+  trimMat: THREE.Material
+): void {
+  const { width, depth, height } = config;
+  const radius = Math.min(11.6, Math.max(9.2, Math.min(width, depth) * 0.56));
+  const stoneParts: THREE.BufferGeometry[] = [];
+  const trimParts: THREE.BufferGeometry[] = [];
+  const shaftParts: THREE.BufferGeometry[] = [];
+
+  // Stepped low Sanctuary Dais
+  const dais = new THREE.CylinderGeometry(3.1, 3.45, 0.08, 36);
+  dais.translate(0, 0.04, 0);
+  stoneParts.push(dais);
+
+  const daisRing = new THREE.TorusGeometry(3.12, 0.025, 8, 40);
+  daisRing.rotateX(Math.PI * 0.5);
+  daisRing.translate(0, 0.08, 0);
+  trimParts.push(daisRing);
+
+  const colCount =
+    theme.enclosureArchetype === 'obsidian_gallery'
+      ? 8
+      : theme.enclosureArchetype === 'observatory_dome'
+      ? 6
+      : 6;
+
+  // Perimeter columns placed strictly between cardinal artwork/mirror/portal axes
+  const pillarAngles: number[] = [];
+  for (let i = 0; i < colCount; i++) {
+    const a = (i / colCount) * Math.PI * 2 + Math.PI / colCount;
+    // Skip angles too close to East/West artwork/mirror axes or South return portal
+    if (Math.abs(Math.cos(a)) > 0.94 && Math.abs(Math.sin(a)) < 0.34) continue;
+    pillarAngles.push(a);
+  }
+
+  for (const ang of pillarAngles) {
+    const px = Math.sin(ang) * radius;
+    const pz = -Math.cos(ang) * radius;
+
+    if (theme.enclosureArchetype === 'obsidian_gallery') {
+      const slab = new THREE.BoxGeometry(0.74, height * 0.96, 0.24);
+      slab.rotateY(-ang);
+      slab.translate(px, height * 0.48, pz);
+      stoneParts.push(slab);
+
+      const stripe = new THREE.BoxGeometry(0.06, height * 0.86, 0.28);
+      stripe.rotateY(-ang);
+      stripe.translate(px, height * 0.46, pz);
+      trimParts.push(stripe);
+    } else if (theme.enclosureArchetype === 'observatory_dome') {
+      const pier = new THREE.CylinderGeometry(0.24, 0.34, height * 0.98, 12);
+      pier.translate(px, height * 0.49, pz);
+      stoneParts.push(pier);
+
+      const collar = new THREE.TorusGeometry(0.32, 0.04, 8, 16);
+      collar.rotateX(Math.PI * 0.5);
+      collar.translate(px, height * 0.72, pz);
+      trimParts.push(collar);
+    } else if (theme.enclosureArchetype === 'harmonic_alcove') {
+      const fin = new THREE.BoxGeometry(0.34, height * 0.92, 0.68);
+      fin.rotateY(-ang);
+      fin.translate(px, height * 0.46, pz);
+      stoneParts.push(fin);
+
+      const cap = new THREE.BoxGeometry(0.46, 0.14, 0.8);
+      cap.rotateY(-ang);
+      cap.translate(px, height * 0.92, pz);
+      trimParts.push(cap);
+    } else {
+      // travertine_colonnade
+      const plinth = new THREE.BoxGeometry(0.9, 0.45, 0.9);
+      plinth.rotateY(-ang);
+      plinth.translate(px, 0.225, pz);
+      stoneParts.push(plinth);
+
+      const col = new THREE.CylinderGeometry(0.28, 0.34, height * 0.92, 14);
+      col.translate(px, height * 0.48, pz);
+      stoneParts.push(col);
+
+      const abacus = new THREE.BoxGeometry(0.88, 0.18, 0.88);
+      abacus.rotateY(-ang);
+      abacus.translate(px, height * 0.95, pz);
+      trimParts.push(abacus);
+    }
+  }
+
+  // Open Celestial Cornice Oculus overhead (frames the room's unique JWST Nebula!)
+  const cornice = new THREE.TorusGeometry(radius, 0.18, 8, 48);
+  cornice.rotateX(Math.PI * 0.5);
+  cornice.translate(0, height * 0.98, 0);
+  stoneParts.push(cornice);
+
+  const innerCornice = new THREE.TorusGeometry(radius - 0.2, 0.036, 8, 48);
+  innerCornice.rotateX(Math.PI * 0.5);
+  innerCornice.translate(0, height * 0.95, 0);
+  trimParts.push(innerCornice);
+
+  if (theme.enclosureArchetype === 'observatory_dome') {
+    const meridian = new THREE.TorusGeometry(radius, 0.11, 8, 48, Math.PI);
+    meridian.rotateY(Math.PI * 0.25);
+    meridian.translate(0, 0.5, 0);
+    stoneParts.push(meridian);
+  }
+
+  // Soft vertical atmospheric light shafts over artwork & mirror wings
+  for (const sx of [-5.8, 0, 5.8]) {
+    const p = new THREE.PlaneGeometry(2.6, height * 1.15);
+    p.translate(sx, height * 0.57, sx === 0 ? -3.2 : 0);
+    shaftParts.push(p);
+  }
+
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: theme.stoneHex,
+    roughness: theme.enclosureArchetype === 'obsidian_gallery' ? 0.2 : 0.48,
+    metalness: theme.enclosureArchetype === 'obsidian_gallery' ? 0.82 : 0.46,
+  });
+
+  const stoneMesh = new THREE.Mesh(mergeArtGeometries(stoneParts), stoneMat);
+  stoneMesh.name = 'room_sanctuary_enclosure';
+  root.add(stoneMesh);
+
+  const trimMesh = new THREE.Mesh(mergeArtGeometries(trimParts), trimMat);
+  trimMesh.name = 'room_sanctuary_trim';
+  root.add(trimMesh);
+
+  const shaftsMesh = new THREE.Mesh(
+    mergeArtGeometries(shaftParts),
+    new THREE.MeshBasicMaterial({
+      color: theme.lightShaftHex,
+      map: getSharedLightShaftTexture(),
+      transparent: true,
+      opacity: theme.lightShaftOpacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  shaftsMesh.name = 'room_light_shafts';
+  root.add(shaftsMesh);
+}
+
+/**
  * Builds the complete procedural room architecture for any roomId.
  * Guarantees zero duplicates across 1149 rooms.
  */
@@ -817,20 +971,32 @@ export function buildProceduralRoom(opts: {
   } = opts;
 
   const config = deriveProceduralRoomConfig(roomId, palette, tone);
-  const { width, depth, height, accentHex, plasmaHex, rimHex, stoneHex } = config;
+  const { width, depth, height, accentHex, plasmaHex, rimHex } = config;
+  const theme = resolveRoomVisualTheme(roomId, palette, tone);
+  const effectiveAccent = theme.trimHex || accentHex;
   const halfW = width * 0.5;
   const halfD = depth * 0.5;
 
   // 1. Primary Rim Material
   const trimMat = new THREE.MeshStandardMaterial({
-    color: accentHex,
+    color: effectiveAccent,
     roughness: 0.2,
     metalness: 0.85,
     emissive: rimHex,
     emissiveIntensity: 0.28,
   });
 
-  // 2. Invisible Walkable Floor Plane (Zero heavy stone floors blocking the cosmic void!)
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: theme.stoneHex,
+    roughness: 0.42,
+    metalness: 0.58,
+  });
+
+  const luminaireMat = new THREE.MeshBasicMaterial({
+    color: plasmaHex,
+  });
+
+  // 2. Invisible Walkable Floor Plane
   const invisibleFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(60, 60),
     new THREE.MeshBasicMaterial({ visible: false })
@@ -842,7 +1008,7 @@ export function buildProceduralRoom(opts: {
 
   // Feathered Star-Glass Sanctuary floor disk guiding toward Artwork (-90 deg), Mirror (+90 deg), and Portals
   const roomFloorTex = createStarGlassObservatoryTexture(
-    accentHex,
+    effectiveAccent,
     plasmaHex,
     [-Math.PI * 0.5, Math.PI * 0.5, -Math.PI * 0.24, 0, Math.PI * 0.24, Math.PI]
   );
@@ -864,7 +1030,7 @@ export function buildProceduralRoom(opts: {
   const cosmicGuideRing = new THREE.Mesh(
     new THREE.RingGeometry(1.6, 1.64, 48),
     new THREE.MeshBasicMaterial({
-      color: accentHex,
+      color: effectiveAccent,
       transparent: true,
       opacity: 0.35,
       depthWrite: false,
@@ -874,6 +1040,20 @@ export function buildProceduralRoom(opts: {
   cosmicGuideRing.rotation.x = -Math.PI * 0.5;
   cosmicGuideRing.position.y = 0.018;
   root.add(cosmicGuideRing);
+
+  // 2.5 Themed Open-Vista Sanctuary Architecture (3 merged static draw calls)
+  buildRoomSanctuaryArchitecture(root, config, theme, trimMat);
+
+  // 2.8 Unique Kinetic Cosmological Centerpiece (`buildCentralMachinery`)
+  const machineryGroup = buildCentralMachinery(
+    config,
+    stoneMat,
+    trimMat,
+    luminaireMat
+  );
+  machineryGroup.position.set(0, 0, theme.machineryOffsetZ);
+  machineryGroup.scale.setScalar(0.68);
+  root.add(machineryGroup);
 
   // 3. Audio-Reactive Bubbles & Soft Particles floating in the open celestial cosmos
   buildAudioReactiveBubblesAndParticles({
@@ -886,141 +1066,40 @@ export function buildProceduralRoom(opts: {
     particleCount: 160,
   });
 
-
-  // 10. Floating Framed Masterpiece in Open Cosmic Space (Sculptural Arched & Beveled Frame)
+  // 10. Uncropped Aspect-Ratio-Preserved Physical Artwork Installation
   if (manifest.artwork) {
-    const artGroup = new THREE.Group();
-    artGroup.name = 'room_sanctuary_art_altar';
-    const safeArtOffset = Math.min(halfW - 1.2, 7.2);
-    artGroup.position.set(-safeArtOffset, 0, 0);
-    artGroup.rotation.y = Math.PI * 0.5;
-
-    // Sculptural Gilded Architectural Arch & Beveled Surround (Zero flat square box!)
-    const archRadius = 1.62;
-    const goldFrame = new THREE.Mesh(
-      new THREE.CylinderGeometry(archRadius, archRadius * 1.03, 0.14, 32),
-      trimMat
-    );
-    goldFrame.rotation.x = Math.PI * 0.5;
-    goldFrame.position.set(0, 2.85, 0.05);
-    artGroup.add(goldFrame);
-
-    // Outer Gilded Torus Bevel Rim
-    const goldTorus = new THREE.Mesh(
-      new THREE.TorusGeometry(archRadius, 0.08, 16, 48),
-      trimMat
-    );
-    goldTorus.position.set(0, 2.85, 0.12);
-    artGroup.add(goldTorus);
-
-    const velvetBack = new THREE.Mesh(
-      new THREE.CylinderGeometry(archRadius * 0.94, archRadius * 0.94, 0.15, 32),
-      new THREE.MeshStandardMaterial({
-        color: '#040711',
-        roughness: 0.9,
-        metalness: 0.1,
-      })
-    );
-    velvetBack.rotation.x = Math.PI * 0.5;
-    velvetBack.position.set(0, 2.85, 0.06);
-    artGroup.add(velvetBack);
-
-    // Canvas Material with Masterpiece Image & Crisp Fallback
-    const fallbackTex = createRoomPaintingFallbackTexture(
-      manifest.identity.symbol,
-      manifest.identity.name,
-      manifest.artwork.sector ?? manifest.identity.dimension,
-      accentHex
-    );
-    const paintingMat = new THREE.MeshStandardMaterial({
-      map: fallbackTex,
-      roughness: 0.32,
-      metalness: 0.08,
-      side: THREE.FrontSide,
+    const artInstallation = buildPhysicalArtInstallation({
+      title: manifest.artwork.title,
+      symbol: manifest.identity.symbol,
+      subtitle: manifest.artwork.sector ?? manifest.identity.dimension,
+      imageUrl: manifest.artwork.imageUrl,
+      accentHex: effectiveAccent,
+      secondaryHex: plasmaHex,
+      stoneHex: theme.stoneHex,
+      archetype: theme.artArchetype,
+      maxWidth: 3.6,
+      maxHeight: 2.7,
+      centerY: 2.45,
+      mountGeneration,
+      getCurrentGeneration: () => opts.mountGeneration,
     });
+    const safeArtOffset = Math.min(halfW - 1.2, 7.2);
+    artInstallation.position.set(-safeArtOffset, 0, 0);
+    artInstallation.rotation.y = Math.PI * 0.5;
+    root.add(artInstallation);
 
-    if (manifest.artwork.imageUrl && typeof document !== 'undefined') {
-      const loader = new THREE.TextureLoader();
-      loader.setCrossOrigin('anonymous');
-      const rawFileName =
-        manifest.artwork.imageUrl.split('/').pop()?.split('?')[0] || '';
-      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-      const candidates: string[] = [];
-      if (rawFileName) {
-        candidates.push(`/assets/art/${rawFileName}`);
-        if (base) {
-          candidates.push(`${base}/assets/art/${rawFileName}`);
-        }
-        candidates.push(`assets/art/${rawFileName}`);
-        candidates.push(`./assets/art/${rawFileName}`);
-        if (rawFileName.endsWith('.png')) {
-          const jpgAlt = rawFileName.replace(/\.png$/, '.jpg');
-          candidates.push(`/assets/art/${jpgAlt}`);
-          candidates.push(`assets/art/${jpgAlt}`);
-        } else if (rawFileName.endsWith('.jpg')) {
-          const pngAlt = rawFileName.replace(/\.jpg$/, '.png');
-          candidates.push(`/assets/art/${pngAlt}`);
-          candidates.push(`assets/art/${pngAlt}`);
-        }
-      }
-      if (manifest.artwork.imageUrl.startsWith('http')) {
-        candidates.push(manifest.artwork.imageUrl);
-      }
-      if (candidates.length === 0) {
-        candidates.push(manifest.artwork.imageUrl);
-      }
-
-      let cIdx = 0;
-      const tryLoadCandidate = () => {
-        if (cIdx >= candidates.length) return;
-        const candidateUrl = candidates[cIdx++];
-        loader.load(
-          candidateUrl,
-          (loadedTex) => {
-            if (mountGeneration !== opts.mountGeneration) {
-              loadedTex.dispose();
-              return;
-            }
-            fallbackTex.dispose();
-            loadedTex.colorSpace = THREE.SRGBColorSpace;
-            loadedTex.generateMipmaps = true;
-            loadedTex.minFilter = THREE.LinearMipmapLinearFilter;
-            loadedTex.magFilter = THREE.LinearFilter;
-            loadedTex.anisotropy = 16;
-            paintingMat.map = loadedTex;
-            paintingMat.needsUpdate = true;
-          },
-          undefined,
-          () => {
-            tryLoadCandidate();
-          }
-        );
-      };
-      tryLoadCandidate();
-    }
-
-    const canvasMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(archRadius * 0.91, 36),
-      paintingMat
-    );
-    canvasMesh.position.set(0, 2.85, 0.14);
-    artGroup.add(canvasMesh);
-
-    root.add(artGroup);
-    registerTarget(artGroup, {
+    registerTarget(artInstallation, {
       id: `ROOM_ART_${manifest.id}`,
       kind: 'artwork',
       roomId: manifest.id,
       title: manifest.artwork.title,
       titleRu: manifest.artwork.title,
-      subtitle: 'Inspect Painting & Read Transmission Essay',
-      subtitleRu: 'Inspect Painting & Read Transmission Essay',
+      subtitle: 'Inspect Artwork, Track & Essay',
+      subtitleRu: 'Открыть картину, трек и эссе',
     });
   }
 
   // 11. Floating Round Celestial Stargate Portals A, B, C + Rabbit Hole (RH)
-  // ZERO heavy wooden door leaves, zero door jambs, zero walls — pure floating celestial apertures!
-  // Fanned out across a wide amphitheater arc so portals never overlap or obstruct each other
   const portalPlacements: Record<'A' | 'B' | 'C' | 'RH', { x: number; z: number; rotY: number }> = {
     A: { x: -7.5, z: -8.2, rotY: Math.PI * 0.22 },
     B: { x: 0, z: -9.8, rotY: 0 },
@@ -1068,7 +1147,7 @@ export function buildProceduralRoom(opts: {
         dimensionRu: destDim,
       } as unknown as WorldGraphNode),
       visited: state.visitedRooms.includes(door.destination),
-      accentHex: isRH ? '#f0d27a' : accentHex,
+      accentHex: isRH ? '#f0d27a' : effectiveAccent,
       plasmaHex: plasmaHex,
       phaseSeed: doorIdx * 1.618,
     });
@@ -1087,14 +1166,132 @@ export function buildProceduralRoom(opts: {
       status: isPlanned ? 'planned' : 'ready',
       title: `${door.symbol || door.id} · ${destTitle}`,
       titleRu: `${door.symbol || door.id} · ${destTitle}`,
-      subtitle: `${destDim} · Round Portal`,
-      subtitleRu: `${destDim} · Round Portal`,
+      subtitle: `${destDim} · Portal`,
+      subtitleRu: `${destDim} · Портал`,
     });
   });
 
-  // 12. Uncluttered Space: Zero heavy stone pedestals or busyboards in open void!
+  // 12. Real Interactive Quest Objects (`busyboard_XX` Astrolabe & `monolith_XX` Stele)
+  const roomInteractiveObjects = manifest.objects.filter((o) => !o.onlyInMirror);
+  roomInteractiveObjects.forEach((objDef, objIdx) => {
+    const sideSign = objIdx % 2 === 0 ? -1 : 1;
+    const ox = sideSign * 3.8;
+    const oz = -3.4 - Math.floor(objIdx / 2) * 1.8;
+    const isAstrolabe =
+      objDef.id.includes('busyboard') || objIdx === 0;
 
-  // 13. Floating Transformational Mirror (Curvilinear Arched Frame, Zero Boxy Slabs)
+    const objGroup = new THREE.Group();
+    objGroup.name = isAstrolabe
+      ? 'busyboard_astrolabe_assembly'
+      : `room_monolith_${objDef.id}`;
+    objGroup.position.set(ox, 0, oz);
+    objGroup.rotation.y = sideSign * -0.42;
+
+    const ped = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.46, 0.58, 0.96, 12),
+      stoneMat
+    );
+    ped.position.y = 0.48;
+    objGroup.add(ped);
+
+    if (isAstrolabe) {
+      const r1 = new THREE.Mesh(
+        new THREE.TorusGeometry(0.46, 0.024, 10, 32),
+        trimMat
+      );
+      r1.name = 'busyboard_astrolabe_ring1';
+      r1.position.y = 1.48;
+      objGroup.add(r1);
+
+      const r2 = new THREE.Mesh(
+        new THREE.TorusGeometry(0.34, 0.02, 10, 28),
+        trimMat
+      );
+      r2.name = 'busyboard_astrolabe_ring2';
+      r2.position.y = 1.48;
+      r2.rotation.x = Math.PI * 0.35;
+      objGroup.add(r2);
+
+      const r3 = new THREE.Mesh(
+        new THREE.TorusGeometry(0.22, 0.018, 8, 24),
+        trimMat
+      );
+      r3.name = 'busyboard_astrolabe_ring3';
+      r3.position.y = 1.48;
+      r3.rotation.y = Math.PI * 0.35;
+      objGroup.add(r3);
+
+      const core = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.14, 0),
+        new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          emissive: effectiveAccent,
+          emissiveIntensity: 0.95,
+          roughness: 0.1,
+          metalness: 0.4,
+        })
+      );
+      core.name = 'busyboard_plasma_core';
+      core.position.y = 1.48;
+      objGroup.add(core);
+    } else {
+      const steleBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 1.05, 0.16),
+        stoneMat
+      );
+      steleBody.position.y = 1.48;
+      objGroup.add(steleBody);
+
+      const shard = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 0),
+        new THREE.MeshStandardMaterial({
+          color: plasmaHex,
+          emissive: plasmaHex,
+          emissiveIntensity: 0.85,
+          roughness: 0.15,
+          metalness: 0.85,
+        })
+      );
+      shard.name = 'monolith_shard_orbit';
+      shard.position.y = 2.25;
+      objGroup.add(shard);
+    }
+
+    const objCompleted =
+      state.completedRooms.includes(manifest.id) ||
+      state.discoveries.includes(`${manifest.id}:interact:${objDef.id}`);
+
+    const plaqueTex = createSignageTexture(
+      isAstrolabe ? '✦' : '◈',
+      objDef.title || (isAstrolabe ? 'Harmonic Astrolabe' : 'Resonance Stele'),
+      manifest.quest.objective,
+      objCompleted ? 'ATTUNED' : 'QUEST OBJECT',
+      effectiveAccent,
+      objCompleted ? '#66cc99' : '#f0d27a'
+    );
+    const plaque = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.18, 0.56),
+      new THREE.MeshBasicMaterial({ map: plaqueTex })
+    );
+    plaque.rotation.x = -Math.PI * 0.18;
+    plaque.position.set(0, 0.62, 0.56);
+    objGroup.add(plaque);
+
+    root.add(objGroup);
+    registerTarget(objGroup, {
+      id: `ROOM_OBJECT_${objDef.id}`,
+      kind: 'room-object',
+      objectId: objDef.id,
+      title: objDef.title || objDef.id,
+      titleRu: objDef.title || objDef.id,
+      subtitle: objCompleted ? 'Attuned · Quest Object' : manifest.quest.objective,
+      subtitleRu: objCompleted
+        ? 'Настроено · Объект квеста'
+        : manifest.quest.objectiveRu || manifest.quest.objective,
+    });
+  });
+
+  // 13. Floating Transformational Mirror (Curvilinear Arched Frame)
   const mirrorGroup = new THREE.Group();
   mirrorGroup.name = 'room_transformational_mirror';
   const safeMirrorOffset = Math.min(halfW - 1.2, 7.2);
@@ -1376,10 +1573,11 @@ export function buildProceduralRoom(opts: {
         if (r3) r3.rotation.x += 0.26 * dt;
         if (core) {
           core.rotation.y += 0.45 * dt;
-          core.position.y = Math.sin(animTime * 1.5) * 0.03;
+          core.position.y = 1.48 + Math.sin(animTime * 1.5) * 0.03;
         }
       } else if (child.name === 'monolith_shard_orbit') {
         child.rotation.y += 0.4 * dt;
+        child.position.y = 2.25 + Math.sin(animTime * 1.3) * 0.04;
       }
     });
   };

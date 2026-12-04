@@ -505,8 +505,130 @@ export function buildRoundPortalNode(opts: {
   return group;
 }
 
+function createMuseumPlacardTexture(
+  num: string,
+  title: string,
+  sectorLabel: string,
+  accentHex: string,
+  visited: boolean
+): THREE.CanvasTexture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
+    tex.needsUpdate = true;
+    return tex as unknown as THREE.CanvasTexture;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 176;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#070b14';
+  ctx.fillRect(0, 0, 512, 176);
+
+  ctx.strokeStyle = visited ? '#66d4a3' : accentHex;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(8, 8, 496, 160);
+
+  ctx.fillStyle = visited ? '#66d4a3' : accentHex;
+  ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${num}  ·  ${sectorLabel}${visited ? '  ✦' : ''}`, 28, 48);
+
+  ctx.fillStyle = '#f5f0e6';
+  const cleanTitle = title.slice(0, 26);
+  ctx.font = '700 34px Georgia, serif';
+  ctx.fillText(cleanTitle, 28, 102, 456);
+
+  ctx.fillStyle = '#9aa8bd';
+  ctx.font = '500 18px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Click / Trigger: Artwork, Sound & Essay', 28, 144, 456);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+function mergeGalleryGeometries(
+  geometries: THREE.BufferGeometry[]
+): THREE.BufferGeometry {
+  const nonIndexed = geometries.map((g) => {
+    const ni = g.index ? g.toNonIndexed() : g.clone();
+    g.dispose();
+    return ni;
+  });
+
+  let totalVertices = 0;
+  for (const g of nonIndexed) {
+    const pos = g.getAttribute('position');
+    if (pos) totalVertices += pos.count;
+  }
+
+  const positions = new Float32Array(totalVertices * 3);
+  const normals = new Float32Array(totalVertices * 3);
+  const uvs = new Float32Array(totalVertices * 2);
+
+  let offset = 0;
+  for (const g of nonIndexed) {
+    const pos = g.getAttribute('position');
+    const norm = g.getAttribute('normal');
+    const uv = g.getAttribute('uv');
+    if (pos) {
+      positions.set(pos.array as ArrayLike<number>, offset * 3);
+      if (norm && norm.count === pos.count) {
+        normals.set(norm.array as ArrayLike<number>, offset * 3);
+      }
+      if (uv && uv.count === pos.count) {
+        uvs.set(uv.array as ArrayLike<number>, offset * 2);
+      }
+      offset += pos.count;
+    }
+    g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return merged;
+}
+
+function buildGalleryFallbackTexture(
+  num: string,
+  title: string,
+  accentHex: string
+): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([14, 18, 28, 255]), 1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#090d18';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(12, 12, 232, 232);
+  ctx.fillStyle = accentHex;
+  ctx.textAlign = 'center';
+  ctx.font = '700 38px Georgia, serif';
+  ctx.fillText(num, 128, 114);
+  ctx.fillStyle = '#f2ece1';
+  ctx.font = '600 20px Georgia, serif';
+  ctx.fillText(title.slice(0, 18), 128, 152, 210);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
- * Builds the complete Curvilinear Hub Rotunda Dome + 25 Round Portal Nodes (TZ v2 §4).
+ * Builds the Walkable 3D Exhibition Gallery Rotunda displaying all 25 aspect-preserved paintings
+ * around a circular celestial observatory hall (strictly budgeted <= 95 draw calls for Quest 2).
  */
 export function buildHubRotunda(opts: {
   root: THREE.Group;
@@ -525,174 +647,344 @@ export function buildHubRotunda(opts: {
 
   const skyRig = nebulaSkySystem.mountRoomSkyAndLighting('HUB_ROTUNDA', root, scene, {
     nebulaId: 'NEB_0001',
-    intensity: 1.15,
-    ambientScale: 0.55,
-    fogScale: 0.9,
+    intensity: 1.12,
+    ambientScale: 0.65,
+    fogScale: 0.72,
     qualityTier: state.comfort.qualityTier,
     reducedMotion: state.comfort.reducedMotion,
   });
 
   const accentHex = skyRig.palette[0] ?? '#e5c158';
-  const plasmaHex = skyRig.palette[1] ?? '#9d4edd';
-  const rimHex = skyRig.palette[2] ?? '#4ea8de';
+  const plasmaHex = skyRig.palette[1] ?? '#4ea8de';
+  const rimHex = skyRig.palette[2] ?? '#b06bff';
 
-  const rotundaRadius = 15.2;
-  const rotundaHeight = 9.8;
+  const rotundaRadius = 18.2;
+  const rotundaHeight = 9.4;
 
+  // 1. Walkable dark marble observatory floor (1 draw call)
   const floorTex = createRotundaCosmicFloorTexture(accentHex, rimHex);
   const floorGeo = new THREE.CylinderGeometry(
     rotundaRadius,
     rotundaRadius * 1.02,
     0.4,
-    96
+    72
   );
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
-    color: '#080c16',
-    roughness: 0.16,
-    metalness: 0.65,
+    color: '#0a0f1c',
+    roughness: 0.18,
+    metalness: 0.62,
   });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.position.y = -0.2;
   root.add(floorMesh);
   walkableMeshes.push(floorMesh);
 
-  const spawnHaloGeo = new THREE.RingGeometry(0.75, 0.92, 48);
-  const spawnHaloMat = new THREE.MeshStandardMaterial({
-    color: '#e5c158',
-    emissive: '#d4af37',
-    emissiveIntensity: 0.65,
-    roughness: 0.18,
-    metalness: 0.88,
-    side: THREE.DoubleSide,
-  });
-  const spawnHalo = new THREE.Mesh(spawnHaloGeo, spawnHaloMat);
-  spawnHalo.name = 'hub_spawn_halo';
-  spawnHalo.rotation.x = -Math.PI * 0.5;
-  spawnHalo.position.set(0, 0.02, 0);
-  root.add(spawnHalo);
+  // 2. Merged perimeter gallery stone plinths, columns & sky oculus (1 draw call)
+  const stoneParts: THREE.BufferGeometry[] = [];
+  const trimParts: THREE.BufferGeometry[] = [];
 
-  const wallGeo = new THREE.CylinderGeometry(
-    rotundaRadius,
-    rotundaRadius,
-    rotundaHeight,
-    96,
-    1,
-    true
-  );
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: '#060912',
-    roughness: 0.45,
-    metalness: 0.4,
-    side: THREE.BackSide,
-  });
-  const wallMesh = new THREE.Mesh(wallGeo, wallMat);
-  wallMesh.position.y = rotundaHeight * 0.5;
-  root.add(wallMesh);
+  const oculusGeo = new THREE.TorusGeometry(rotundaRadius * 0.86, 0.22, 10, 72);
+  oculusGeo.rotateX(Math.PI * 0.5);
+  oculusGeo.translate(0, rotundaHeight, 0);
+  stoneParts.push(oculusGeo);
 
-  const corniceGeo = new THREE.TorusGeometry(rotundaRadius * 0.98, 0.28, 16, 96);
-  const corniceMat = new THREE.MeshStandardMaterial({
-    color: accentHex,
-    roughness: 0.2,
-    metalness: 0.85,
-    emissive: rimHex,
-    emissiveIntensity: 0.35,
-  });
-  const cornice = new THREE.Mesh(corniceGeo, corniceMat);
-  cornice.rotation.x = Math.PI * 0.5;
-  cornice.position.y = rotundaHeight - 0.15;
-  root.add(cornice);
+  const innerRingGeo = new THREE.RingGeometry(4.2, 4.35, 64);
+  innerRingGeo.rotateX(-Math.PI * 0.5);
+  innerRingGeo.translate(0, 0.015, 0);
+  trimParts.push(innerRingGeo);
 
-  const beaconGroup = new THREE.Group();
-  beaconGroup.name = 'hub_central_beacon';
-  beaconGroup.position.set(0, 2.4, 0);
-
-  const beaconSphereGeo = new THREE.SphereGeometry(0.42, 32, 24);
-  const beaconSphereMat = new THREE.MeshStandardMaterial({
-    color: '#ffffff',
-    emissive: accentHex,
-    emissiveIntensity: 0.95,
-    roughness: 0.1,
-    metalness: 0.2,
-  });
-  const beaconSphere = new THREE.Mesh(beaconSphereGeo, beaconSphereMat);
-  beaconSphere.name = 'beacon_core_sphere';
-  beaconGroup.add(beaconSphere);
-
-  const bRing1 = new THREE.Mesh(
-    new THREE.TorusGeometry(0.72, 0.035, 12, 36),
-    corniceMat
-  );
-  bRing1.name = 'beacon_ring_1';
-  beaconGroup.add(bRing1);
-
-  const bRing2 = new THREE.Mesh(
-    new THREE.TorusGeometry(0.92, 0.03, 12, 40),
-    corniceMat
-  );
-  bRing2.name = 'beacon_ring_2';
-  bRing2.rotation.x = Math.PI * 0.4;
-  beaconGroup.add(bRing2);
-
-  root.add(beaconGroup);
-
-  const gpuParticles = new GpuParticleSystem({
-    particleCount: 220,
-    radiusX: rotundaRadius - 1.8,
-    radiusZ: rotundaRadius - 1.8,
-    minY: 0.8,
-    maxY: rotundaHeight - 1.5,
-    baseColor: new THREE.Color(accentHex),
-    accentColor: new THREE.Color(plasmaHex),
-  });
-  root.add(gpuParticles.points);
+  const midWalkRingGeo = new THREE.RingGeometry(11.4, 11.54, 64);
+  midWalkRingGeo.rotateX(-Math.PI * 0.5);
+  midWalkRingGeo.translate(0, 0.015, 0);
+  trimParts.push(midWalkRingGeo);
 
   const allNodes = getWorldNodes();
   const roomNodes = allNodes
     .filter((n) => /^ROOM_\d+$/i.test(n.id))
     .slice(0, 25);
-  const totalPortals = roomNodes.length;
-  const portalGroups: THREE.Group[] = [];
+  const totalWorks = roomNodes.length;
+  const galleryRadius = 15.6;
+
+  const isRu = state.locale === 'ru';
+  const alcoveGroups: Array<{
+    group: THREE.Group;
+    frameMat: THREE.MeshStandardMaterial;
+    baseEmissive: number;
+  }> = [];
+
+  const sectorColors: Record<1 | 2 | 3, string> = {
+    1: '#e5c158',
+    2: '#4ea8de',
+    3: '#b06bff',
+  };
 
   roomNodes.forEach((node, index) => {
-    const angle = (index / totalPortals) * Math.PI * 2 - Math.PI * 0.5;
-    const shellRadius = rotundaRadius - 1.25;
-    const heightTier = index % 2 === 0 ? 2.1 : 2.5;
-    const px = Math.cos(angle) * shellRadius;
-    const pz = Math.sin(angle) * shellRadius;
-    const rotY = Math.atan2(-px, -pz);
+    // Arrange clockwise starting straight ahead (-Z) -> Sector A, Sector B, Sector C -> 25 Mirror
+    const angle = (index / totalWorks) * Math.PI * 2 - Math.PI * 0.5;
+    const ax = Math.cos(angle) * galleryRadius;
+    const az = Math.sin(angle) * galleryRadius;
+    const rotY = Math.atan2(-ax, -az);
 
-    const resolvedNeb = resolveRoomNebulaMapping(node.id);
-    const pAccent = resolvedNeb.nebula.palette[0] ?? accentHex;
-    const pPlasma = resolvedNeb.nebula.palette[1] ?? plasmaHex;
+    const sectorColor = node.id === 'ROOM_025' ? '#f5d98a' : sectorColors[node.segment];
     const isVisited = state.visitedRooms.includes(node.id);
+    const isViewed = state.inspectedArtworks?.includes(node.id);
+    const numStr = String(index + 1).padStart(2, '0');
+    const titleOnly = (isRu && node.titleRu ? node.titleRu : node.title).replace(
+      /^\d+\s*·\s*/,
+      ''
+    );
 
-    const portal = buildRoundPortalNode({
-      x: px,
-      y: heightTier,
-      z: pz,
-      rotY,
-      node,
-      visited: isVisited,
-      accentHex: pAccent,
-      plasmaHex: pPlasma,
-      phaseSeed: index * 1.618,
-      targetId: `HUB_PORTAL_${node.id}`,
+    // Merged stone plinth + vertical pier behind each artwork
+    const plinth = new THREE.BoxGeometry(2.35, 0.44, 0.72);
+    plinth.rotateY(rotY);
+    plinth.translate(ax, 0.22, az);
+    stoneParts.push(plinth);
+
+    const pier = new THREE.BoxGeometry(0.32, rotundaHeight, 0.36);
+    const pierX = Math.cos(angle) * (galleryRadius + 1.05);
+    const pierZ = Math.sin(angle) * (galleryRadius + 1.05);
+    pier.rotateY(rotY);
+    pier.translate(pierX, rotundaHeight * 0.5, pierZ);
+    stoneParts.push(pier);
+
+    const plinthRim = new THREE.BoxGeometry(2.38, 0.04, 0.74);
+    plinthRim.rotateY(rotY);
+    plinthRim.translate(ax, 0.45, az);
+    trimParts.push(plinthRim);
+
+    // Alcove interactive group (3 draw calls per painting = 75 total)
+    const alcoveGroup = new THREE.Group();
+    alcoveGroup.name = `gallery_alcove_${node.id}`;
+    alcoveGroup.position.set(ax, 0, az);
+    alcoveGroup.rotation.y = rotY;
+    root.add(alcoveGroup);
+
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: '#111827',
+      emissive: sectorColor,
+      emissiveIntensity: isViewed ? 0.34 : 0.16,
+      roughness: 0.26,
+      metalness: 0.85,
     });
 
-    root.add(portal);
-    portalGroups.push(portal);
+    const backingFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 0.07),
+      frameMat
+    );
+    backingFrame.position.set(0, 2.35, 0);
+    alcoveGroup.add(backingFrame);
 
-    registerTarget(portal, {
-      id: `HUB_PORTAL_${node.id}`,
-      kind: 'corridor-door',
+    const fallbackTex = buildGalleryFallbackTexture(numStr, titleOnly, sectorColor);
+    const canvasMat = new THREE.MeshStandardMaterial({
+      map: fallbackTex,
+      emissive: '#ffffff',
+      emissiveMap: fallbackTex,
+      emissiveIntensity: 0.3,
+      roughness: 0.42,
+      metalness: 0.04,
+    });
+    const canvasMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), canvasMat);
+    canvasMesh.position.set(0, 2.35, 0.042);
+    alcoveGroup.add(canvasMesh);
+
+    const applySize = (w: number, h: number) => {
+      canvasMesh.scale.set(w, h, 1);
+      backingFrame.scale.set(w + 0.14, h + 0.14, 1);
+    };
+    applySize(1.85, 1.45);
+
+    // Museum didactic placard on tilted front ledge of plinth
+    const sectorLabel =
+      node.id === 'ROOM_025'
+        ? '24+1 MIRROR'
+        : `SECTOR ${node.segment === 1 ? 'A' : node.segment === 2 ? 'B' : 'C'}`;
+    const placardTex = createMuseumPlacardTexture(
+      numStr,
+      titleOnly,
+      sectorLabel,
+      sectorColor,
+      isVisited || isViewed
+    );
+    const placardMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.52, 0.52),
+      new THREE.MeshBasicMaterial({ map: placardTex })
+    );
+    placardMesh.position.set(0, 0.72, 0.44);
+    placardMesh.rotation.x = -0.36;
+    alcoveGroup.add(placardMesh);
+
+    alcoveGroups.push({
+      group: alcoveGroup,
+      frameMat,
+      baseEmissive: isViewed ? 0.34 : 0.16,
+    });
+
+    registerTarget(alcoveGroup, {
+      id: `GALLERY_ART_${node.id}`,
+      kind: 'artwork',
       roomId: node.id,
-      title: `${node.symbol} · ${node.title}`,
-      titleRu: `${node.symbol} · ${node.titleRu ?? node.title}`,
-      subtitle: `${node.dimension} · Orbital Portal`,
-      subtitleRu: `${node.dimension} · Orbital Portal`,
+      title: `${numStr} · ${titleOnly}`,
+      titleRu: `${numStr} · ${node.titleRu ? node.titleRu.replace(/^\d+\s*·\s*/, '') : titleOnly}`,
+      subtitle: 'Inspect Artwork, Soundtrack & Essay',
+      subtitleRu: 'Открыть картину, музыку и эссе',
     });
+
+    // Load genuine painting preserving true natural aspect ratio
+    if (typeof document !== 'undefined') {
+      const folderName = `${numStr}_${node.title.replace(/^\d+\s*·\s*/, '').replace(/\s+/g, '_')}`;
+      const rawFileName =
+        node.id === 'ROOM_025'
+          ? '25_The_Mirror.png'
+          : node.id === 'ROOM_021'
+          ? '21_Upgrade.jpg'
+          : `${folderName}.jpg`;
+      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+      const candidates = [
+        `/assets/art/${rawFileName}`,
+        ...(base ? [`${base}/assets/art/${rawFileName}`] : []),
+        `assets/art/${rawFileName}`,
+      ];
+      const loader = new THREE.TextureLoader();
+      loader.setCrossOrigin('anonymous');
+      let cIdx = 0;
+
+      const tryNext = () => {
+        if (cIdx >= candidates.length) return;
+        const url = candidates[cIdx++];
+        loader.load(
+          url,
+          (tex) => {
+            if (!root.parent) {
+              tex.dispose();
+              return;
+            }
+            fallbackTex.dispose();
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.generateMipmaps = true;
+            tex.minFilter = THREE.LinearMipmapLinearFilter;
+            tex.magFilter = THREE.LinearFilter;
+            tex.anisotropy = 4;
+            canvasMat.map = tex;
+            canvasMat.emissiveMap = tex;
+            canvasMat.needsUpdate = true;
+
+            const img = tex.image as
+              | { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number }
+              | undefined;
+            const nw = img?.naturalWidth || img?.width || 0;
+            const nh = img?.naturalHeight || img?.height || 0;
+            if (nw > 0 && nh > 0) {
+              const aspect = nw / nh;
+              const maxW = 2.05;
+              const maxH = 1.82;
+              let w = maxW;
+              let h = w / aspect;
+              if (h > maxH) {
+                h = maxH;
+                w = h * aspect;
+              }
+              applySize(w, h);
+            }
+          },
+          undefined,
+          () => {
+            tryNext();
+          }
+        );
+      };
+      tryNext();
+    }
   });
+
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: '#0e1422',
+    roughness: 0.42,
+    metalness: 0.62,
+  });
+  root.add(new THREE.Mesh(mergeGalleryGeometries(stoneParts), stoneMat));
+
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: accentHex,
+    emissive: accentHex,
+    emissiveIntensity: 0.35,
+    roughness: 0.22,
+    metalness: 0.88,
+  });
+  root.add(new THREE.Mesh(mergeGalleryGeometries(trimParts), trimMat));
+
+  // 3. Center Nexus Return Beacon (teleports back to Threshold)
+  const beaconGroup = new THREE.Group();
+  beaconGroup.name = 'gallery_return_nexus_beacon';
+  beaconGroup.position.set(0, 1.85, 0);
+
+  const beaconSphere = new THREE.Mesh(
+    new THREE.SphereGeometry(0.42, 24, 18),
+    new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      emissive: accentHex,
+      emissiveIntensity: 0.9,
+      roughness: 0.12,
+      metalness: 0.25,
+    })
+  );
+  beaconGroup.add(beaconSphere);
+
+  const bRing1 = new THREE.Mesh(
+    new THREE.TorusGeometry(0.74, 0.032, 10, 36),
+    trimMat
+  );
+  beaconGroup.add(bRing1);
+
+  const bRing2 = new THREE.Mesh(
+    new THREE.TorusGeometry(0.96, 0.026, 10, 40),
+    trimMat
+  );
+  bRing2.rotation.x = Math.PI * 0.38;
+  beaconGroup.add(bRing2);
+
+  const returnCrestTex = createAstralPortalCrestTexture(
+    isRu ? 'Вернуться к Порогу' : 'Return to Threshold',
+    'THRESHOLD NEXUS',
+    '◈',
+    accentHex,
+    false
+  );
+  const returnCrest = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.1, 0.65),
+    new THREE.MeshBasicMaterial({
+      map: returnCrestTex,
+      transparent: true,
+      opacity: 0.94,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  returnCrest.position.set(0, 1.48, 0);
+  beaconGroup.add(returnCrest);
+
+  root.add(beaconGroup);
+
+  registerTarget(beaconGroup, {
+    id: 'GALLERY_RETURN_THRESHOLD',
+    kind: 'corridor-return',
+    title: 'Threshold Nexus',
+    titleRu: 'Космический Порог',
+    subtitle: 'Return to the Starting Atrium',
+    subtitleRu: 'Вернуться в главный атриум Порога',
+  });
+
+  // 4. Suspended cosmic motes
+  const gpuParticles = new GpuParticleSystem({
+    particleCount: 160,
+    radiusX: rotundaRadius - 2.0,
+    radiusZ: rotundaRadius - 2.0,
+    minY: 0.9,
+    maxY: rotundaHeight - 1.2,
+    baseColor: new THREE.Color(accentHex),
+    accentColor: new THREE.Color(plasmaHex),
+  });
+  root.add(gpuParticles.points);
 
   return {
     update: (
@@ -700,41 +992,23 @@ export function buildHubRotunda(opts: {
       timeSec: number,
       playerPose: { x: number; y: number; z: number }
     ) => {
-      const breathe = Math.sin(timeSec * 0.8) * 0.15;
+      const breathe = Math.sin(timeSec * 0.85) * 0.14;
       beaconSphere.scale.setScalar(1.0 + breathe * 0.1);
-      bRing1.rotation.y += 0.25 * dt;
-      bRing2.rotation.z -= 0.3 * dt;
-      bRing2.rotation.x += 0.15 * dt;
+      bRing1.rotation.y += 0.28 * dt;
+      bRing2.rotation.z -= 0.32 * dt;
+      bRing2.rotation.x += 0.14 * dt;
 
-      const haloPulse = 0.5 + Math.sin(timeSec * 1.4) * 0.2;
-      spawnHaloMat.emissiveIntensity = haloPulse;
+      returnCrest.lookAt(playerPose.x, 3.3, playerPose.z);
+      gpuParticles.update(timeSec, { energy: 0.42 + breathe * 0.16 });
 
-      gpuParticles.update(timeSec, { energy: 0.4 + breathe * 0.2 });
-
-      portalGroups.forEach((pg) => {
-        const u = pg.userData as PortalNodeUserData;
-        if (!u) return;
-
-        const aperture = pg.getObjectByName('portal_window_aperture');
-        if (aperture) {
-          aperture.rotation.z += 0.16 * dt;
-        }
-
-        const dx = pg.position.x - playerPose.x;
-        const dz = pg.position.z - playerPose.z;
-        const dist = Math.sqrt(dx * dx + dz * dz);
-
-        if (dist < 3.5) {
-          const proxT = 1.0 - dist / 3.5;
-          u.targetIrisScale = 1.0 + proxT * 0.12;
-        } else {
-          u.targetIrisScale = 1.0;
-        }
-
-        u.irisScale +=
-          (u.targetIrisScale - u.irisScale) * Math.min(1.0, dt * 5.0);
-        pg.scale.setScalar(u.irisScale);
-      });
+      for (const item of alcoveGroups) {
+        const dx = item.group.position.x - playerPose.x;
+        const dz = item.group.position.z - playerPose.z;
+        const dist = Math.hypot(dx, dz);
+        const prox = dist < 4.5 ? 1 - dist / 4.5 : 0;
+        item.frameMat.emissiveIntensity = item.baseEmissive + prox * 0.45;
+      }
     },
   };
 }
+

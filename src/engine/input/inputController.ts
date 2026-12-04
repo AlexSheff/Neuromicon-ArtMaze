@@ -34,6 +34,8 @@ export class InputController {
   private pointerNdcY = 0;
   private pointerActive = false;
   private interactQueued = false;
+  private analogForward = 0;
+  private analogStrafe = 0;
   private element: HTMLElement | null = null;
 
   private updatePointerNdc(clientX: number, clientY: number): void {
@@ -109,6 +111,22 @@ export class InputController {
     return this.dragDistance < 6;
   }
 
+  public setAnalogMove(forward: number, strafe: number): void {
+    this.analogForward = Math.max(-1, Math.min(1, forward));
+    this.analogStrafe = Math.max(-1, Math.min(1, strafe));
+  }
+
+  public addLookDelta(yawDelta: number, pitchDelta: number): void {
+    this.yawDelta += yawDelta;
+    this.pitchDelta += pitchDelta;
+  }
+
+  public resetTouch(): void {
+    this.analogForward = 0;
+    this.analogStrafe = 0;
+    this.isDragging = false;
+  }
+
   public attach(element: HTMLElement): void {
     this.element = element;
     window.addEventListener('keydown', this.onKeyDown);
@@ -143,6 +161,8 @@ export class InputController {
       // Snap turn assigned to Q / E and ArrowLeft / ArrowRight (no collision with R Codex!)
       turnLeft: this.keys.has('ArrowLeft') || this.keys.has('KeyQ'),
       turnRight: this.keys.has('ArrowRight') || this.keys.has('KeyE'),
+      analogForward: this.analogForward,
+      analogStrafe: this.analogStrafe,
       yawDelta: this.yawDelta,
       pitchDelta: this.pitchDelta,
       interactPressed: this.interactQueued,
