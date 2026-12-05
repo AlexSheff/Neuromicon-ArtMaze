@@ -18,8 +18,19 @@ import { nebulaSkySystem } from '../systems/sky/nebulaSkySystem';
 import { HubPlayerState, hubPlayerState } from '../state/playerState';
 import { buildHubRotunda } from '../world/hubRotundaBuilder';
 import { getRoomV1Manifest, roomStreamer } from '../world/roomStreamer';
-import { buildStandaloneMusicWorld } from '../world/standaloneWorldsBuilder';
-import { STANDALONE_WORLD_BY_ID } from '../data/neuromiconCatalog';
+import {
+  buildCollectionHallWorld,
+  buildStandaloneMusicWorld,
+} from '../world/standaloneWorldsBuilder';
+import {
+  CHANNEL_COLLECTION_BY_ID,
+  getTrackNeighborWorlds,
+  STANDALONE_WORLD_BY_ID,
+} from '../data/neuromiconCatalog';
+import {
+  SpatialArtPlayer,
+  SpatialArtScreenConfig,
+} from './spatialArtPlayer';
 import { ComfortSystem } from './comfort/comfortSystem';
 import { InputState } from './input/inputController';
 import { XRControllerInput } from './xr/webxrManager';
@@ -64,6 +75,7 @@ export class HubEngine {
   public readonly camera: THREE.PerspectiveCamera;
   public readonly playerRig: THREE.Group;
   public readonly comfort: ComfortSystem;
+  public readonly spatialArtPlayer: SpatialArtPlayer;
 
   private worldRoot: THREE.Group;
   private roomApiRoot: THREE.Group;
@@ -142,6 +154,7 @@ export class HubEngine {
     yaw: number;
     pitch: number;
   } | null = null;
+  private pendingSpatialAutoplay = false;
 
   constructor(canvas: HTMLCanvasElement) {
     let glRenderer: THREE.WebGLRenderer;
@@ -186,6 +199,7 @@ export class HubEngine {
     this.scene.add(this.playerRig);
 
     this.comfort = new ComfortSystem(this.camera, this.scene);
+    this.spatialArtPlayer = new SpatialArtPlayer();
 
     this.worldRoot = new THREE.Group();
     this.scene.add(this.worldRoot);
@@ -630,6 +644,7 @@ export class HubEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    this.spatialArtPlayer.resize(w, h);
   }
 
   public getPose(): { x: number; y: number; z: number; yaw: number } {
@@ -696,6 +711,72 @@ export class HubEngine {
 
   public clearFocusCameraTarget(): void {
     this.focusCameraTarget = null;
+  }
+
+  public requestSpatialAutoplayOnNextTransition(): void {
+    this.pendingSpatialAutoplay = true;
+  }
+
+  public focusOnSpatialArtScreen(cfg?: SpatialArtScreenConfig | null): void {
+    if (this.renderer.xr.isPresenting) return;
+    const targetCfg = cfg ?? this.spatialArtPlayer.getActiveConfig();
+    if (!targetCfg) return;
+    const [wx, wy, wz] = targetCfg.worldPosition;
+    const halfVertTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const halfHorizTan = Math.max(0.22, halfVertTan * Math.max(0.4, this.camera.aspect));
+    const fitHorizDist = (targetCfg.widthMeters * 0.58) / halfHorizTan;
+    const standDist = Math.max(3.85, targetCfg.widthMeters * 1.14, fitHorizDist);
+    const tx = wx + Math.sin(targetCfg.rotationY) * standDist;
+    const tz = wz + Math.cos(targetCfg.rotationY) * standDist;
+    const pitch = THREE.MathUtils.clamp(
+      Math.atan2(wy - 1.7, standDist),
+      -0.4,
+      0.45
+    );
+    this.focusCameraTarget = {
+      x: tx,
+      z: tz,
+      yaw: targetCfg.rotationY,
+      pitch,
+    };
+  }
+
+  public activateSpatialArtPlayer(autoplay = true): void {
+    this.spatialArtPlayer.setPlaying(autoplay);
+    if (autoplay) {
+      this.focusOnSpatialArtScreen();
+    }
+  }
+
+  public setSpatialCollectionTrack(
+    musicWorldId: string,
+    autoplay = true
+  ): void {
+    const world = STANDALONE_WORLD_BY_ID[musicWorldId];
+    const current = this.spatialArtPlayer.getActiveConfig();
+    if (!world || !current || current.mode !== 'collection') return;
+    const { prev, next, collection } = getTrackNeighborWorlds(world.id);
+    const updated: SpatialArtScreenConfig = {
+      ...current,
+      youtubeId: world.youtubeId,
+      title: world.title,
+      titleRu: world.titleRu,
+      subtitle: collection.title,
+      subtitleRu: collection.titleRu,
+      symbol: world.symbol,
+      accentHex: world.palette[0],
+      musicWorldId: world.id,
+      collectionId: collection.id,
+      prevWorldId: prev.id,
+      nextWorldId: next.id,
+      trackLabel: world.trackNumber
+        ? `#${String(world.trackNumber).padStart(2, '0')}`
+        : undefined,
+    };
+    this.spatialArtPlayer.updateScreenConfig(updated, { autoplay });
+    if (autoplay) {
+      this.focusOnSpatialArtScreen(updated);
+    }
   }
 
   public transitionToThresholdBranch(branch: CorridorBranch): void {
@@ -778,6 +859,21 @@ export class HubEngine {
         }
       });
       return;
+    }
+
+    if (targetId.startsWith('COLLECTION_HALL:')) {
+      const collectionId = targetId.slice('COLLECTION_HALL:'.length).trim();
+      if (CHANNEL_COLLECTION_BY_ID[collectionId]) {
+        this.transitionInProgress = true;
+        this.comfort.triggerFadeTransition(() => {
+          try {
+            hubPlayerState.enterCollectionHall(collectionId);
+          } finally {
+            this.transitionInProgress = false;
+          }
+        });
+        return;
+      }
     }
 
     if (targetId.startsWith('MUSIC_WORLD:')) {
@@ -877,6 +973,7 @@ export class HubEngine {
 
   public dispose(): void {
     this.renderer.setAnimationLoop(null);
+    this.spatialArtPlayer.dispose();
     this.unmountWorldLockedPausePanel();
     roomStreamer.unmountCurrentRoom(this.roomApiRoot, this.scene);
     nebulaSkySystem.unmountSky(this.worldRoot, this.scene);
@@ -1024,6 +1121,7 @@ export class HubEngine {
     this.segmentDwellTimer = 0;
     this.portalEntryCooldown = 1.6;
     this.lastHoveredTargetId = null;
+    this.spatialArtPlayer.unmountScreen();
     roomStreamer.unmountCurrentRoom(this.roomApiRoot, this.scene);
     nebulaSkySystem.unmountSky(this.worldRoot, this.scene);
     disposeThreeHierarchy(this.worldRoot);
@@ -1036,7 +1134,7 @@ export class HubEngine {
     };
 
     if (state.location === 'threshold') {
-      CorridorBuilder.buildThresholdHall(
+      const { screenConfig } = CorridorBuilder.buildThresholdHall(
         this.worldRoot,
         this.scene,
         state,
@@ -1050,6 +1148,12 @@ export class HubEngine {
         this.clampPositionDirect(target.x, target.z, state);
       } else {
         this.pose = { x: 0, y: 0, z: 5.8, yaw: 0, pitch: 0 };
+      }
+      const autoplay = this.pendingSpatialAutoplay;
+      this.pendingSpatialAutoplay = false;
+      this.spatialArtPlayer.mountScreen(screenConfig, { autoplay });
+      if (autoplay) {
+        this.focusOnSpatialArtScreen(screenConfig);
       }
       if (spatialAudioSystem.getCurrentMp3Url() !== 'assets/audio/intro.mp3') {
         spatialAudioSystem.stopRoomSoundtrack();
@@ -1083,6 +1187,38 @@ export class HubEngine {
       return;
     }
 
+    if (state.location === 'collection-hall') {
+      const collectionId = state.currentCollectionId || 'quantum-reunion';
+      const colMeta = CHANNEL_COLLECTION_BY_ID[collectionId];
+      const hallHandle = buildCollectionHallWorld({
+        collectionId,
+        root: this.worldRoot,
+        scene: this.scene,
+        state,
+        registerTarget,
+        walkableMeshes: this.walkableMeshes,
+      });
+      this.activeGalleryUpdate = hallHandle.update;
+      this.pose = { x: 0, y: 0, z: 6.2, yaw: 0, pitch: 0 };
+      const autoplay = this.pendingSpatialAutoplay;
+      this.pendingSpatialAutoplay = false;
+      this.spatialArtPlayer.mountScreen(hallHandle.screenConfig, { autoplay });
+      if (autoplay) {
+        this.focusOnSpatialArtScreen(hallHandle.screenConfig);
+      }
+      if (colMeta) {
+        const featuredTrack = STANDALONE_WORLD_BY_ID[colMeta.featuredWorldId];
+        if (featuredTrack) {
+          spatialAudioSystem.playRoomSoundtrack(
+            featuredTrack.audioFallbackUrl,
+            featuredTrack.baseHz,
+            `${colMeta.symbol} ${colMeta.title}`
+          );
+        }
+      }
+      return;
+    }
+
     if (state.location === 'music-world') {
       const worldId = state.currentMusicWorldId || 'space-between';
       const worldMeta = STANDALONE_WORLD_BY_ID[worldId];
@@ -1096,6 +1232,12 @@ export class HubEngine {
       });
       this.activeGalleryUpdate = worldHandle.update;
       this.pose = { x: 0, y: 0, z: 5.2, yaw: 0, pitch: 0 };
+      const autoplay = this.pendingSpatialAutoplay;
+      this.pendingSpatialAutoplay = false;
+      this.spatialArtPlayer.mountScreen(worldHandle.screenConfig, { autoplay });
+      if (autoplay) {
+        this.focusOnSpatialArtScreen(worldHandle.screenConfig);
+      }
       if (worldMeta) {
         spatialAudioSystem.playRoomSoundtrack(
           worldMeta.audioFallbackUrl,
@@ -1207,7 +1349,7 @@ export class HubEngine {
 
     // Rebuild world chunk only on topology change (room/corridor/threshold transition)
     // so quest completions, discoveries, and mirror choices never teleport the player!
-    const topologyKey = `${state.location}|${state.branch}|${state.segmentIndex}|${state.currentRoomId || 'NONE'}|${state.currentMusicWorldId || 'NONE'}|${state.comfort.qualityTier}`;
+    const topologyKey = `${state.location}|${state.branch}|${state.segmentIndex}|${state.currentRoomId || 'NONE'}|${state.currentCollectionId || 'NONE'}|${state.currentMusicWorldId || 'NONE'}|${state.comfort.qualityTier}`;
 
     if (topologyKey !== this.builtTopologyKey) {
       this.builtTopologyKey = topologyKey;
@@ -1340,6 +1482,16 @@ export class HubEngine {
           smoothDt
         );
         this.clampPositionDirect(this.pose.x, this.pose.z, state);
+        if (
+          Math.hypot(
+            this.pose.x - this.focusCameraTarget.x,
+            this.pose.z - this.focusCameraTarget.z
+          ) < 0.03 &&
+          Math.abs(yawDiff) < 0.015 &&
+          Math.abs(this.pose.pitch - this.focusCameraTarget.pitch) < 0.015
+        ) {
+          this.focusCameraTarget = null;
+        }
       }
     }
 
@@ -1439,7 +1591,8 @@ export class HubEngine {
             kind !== 'corridor-return' &&
             kind !== 'threshold-branch' &&
             kind !== 'gallery-portal' &&
-            kind !== 'standalone-world-portal'
+            kind !== 'standalone-world-portal' &&
+            kind !== 'collection-portal'
           ) {
             continue;
           }
@@ -1494,6 +1647,11 @@ export class HubEngine {
 
     // NEVER freeze WebXR / desktop rendering during pause so head tracking stays 100% live (TZ.md §6.2)
     this.renderer.render(this.scene, this.camera);
+    this.spatialArtPlayer.setLocale(state.locale ?? 'en');
+    this.spatialArtPlayer.updateAndRender(this.camera, {
+      paused: this.paused,
+      xrPresenting: isXR,
+    });
 
     const info = this.renderer.info;
     const estTexMB = Number((info.memory.textures * 0.85).toFixed(1));
@@ -1563,9 +1721,13 @@ export class HubEngine {
     nz: number,
     state: HubPlayerState
   ): void {
-    if (state.location === 'gallery' || state.location === 'music-world') {
+    if (
+      state.location === 'gallery' ||
+      state.location === 'music-world' ||
+      state.location === 'collection-hall'
+    ) {
       const r = Math.hypot(nx, nz);
-      const maxR = 13.8;
+      const maxR = state.location === 'collection-hall' ? 14.5 : 13.8;
       if (r > maxR && r > 0.001) {
         this.pose.x = (nx / r) * maxR;
         this.pose.z = (nz / r) * maxR;

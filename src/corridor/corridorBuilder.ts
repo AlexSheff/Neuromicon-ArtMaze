@@ -6,7 +6,13 @@ import { CorridorBranch } from '../room-sdk';
 import { spatialAudioSystem } from '../systems/audio/spatialAudioSystem';
 import { nebulaSkySystem } from '../systems/sky/nebulaSkySystem';
 import { HubPlayerState } from '../state/playerState';
-import { STANDALONE_MUSIC_WORLDS } from '../data/neuromiconCatalog';
+import {
+  ALL_CHANNEL_TRACK_WORLDS,
+  CHANNEL_COLLECTIONS,
+  STANDALONE_MUSIC_WORLDS,
+  YOUTUBE_INTRO_HERO_ID,
+} from '../data/neuromiconCatalog';
+import { SpatialArtScreenConfig } from '../engine/spatialArtPlayer';
 import {
   buildRoundPortalNode,
   clearPortalCoronaTextureCache,
@@ -76,7 +82,8 @@ export interface SpatialInteractiveTarget {
     | 'website-philosophy-pillar'
     | 'website-network-beacon'
     | 'standalone-world-portal'
-    | 'standalone-video';
+    | 'standalone-video'
+    | 'collection-portal';
   title: string;
   titleRu: string;
   subtitle: string;
@@ -84,6 +91,7 @@ export interface SpatialInteractiveTarget {
   branch?: CorridorBranch;
   segment?: 1 | 2 | 3;
   roomId?: string;
+  collectionId?: string;
   musicWorldId?: string;
   doorId?: 'A' | 'B' | 'C' | 'RH';
   objectId?: string;
@@ -2279,7 +2287,7 @@ export class CorridorBuilder {
       target: SpatialInteractiveTarget
     ) => void,
     walkableMeshes: THREE.Object3D[]
-  ): void {
+  ): { screenConfig: SpatialArtScreenConfig } {
     // 1. Mount 4-Layer Real Astronomical Nebula Sky (`NEB_0001` Carina Nebula Cosmic Cliffs) + Twilight Rig
     const skyRig = nebulaSkySystem.mountRoomSkyAndLighting(
       'THRESHOLD',
@@ -2531,11 +2539,47 @@ export class CorridorBuilder {
       });
     });
 
+    // 7B. West Channel Albums Nexus Portal (14 @Neuromicon Collections · 221 3D Track Rooms)
+    const firstCol = CHANNEL_COLLECTIONS[0];
+    const collectionsPortal = buildRoundPortalNode({
+      x: -12.6,
+      y: 2.2,
+      z: 1.8,
+      rotY: Math.PI * 0.44,
+      targetId: 'THRESHOLD_COLLECTION_HUB',
+      node: {
+        id: 'CHANNEL_ALBUMS_NEXUS',
+        symbol: '♫',
+        title: `${CHANNEL_COLLECTIONS.length} ALBUMS`,
+        titleRu: `${CHANNEL_COLLECTIONS.length} АЛЬБОМОВ`,
+        dimension: `${ALL_CHANNEL_TRACK_WORLDS.length} TRACK ROOMS`,
+        dimensionRu: `${ALL_CHANNEL_TRACK_WORLDS.length} КОМНАТ ТРЕКОВ`,
+        branch: 'ascend',
+        segment: 1,
+        status: 'ready',
+      } as unknown as WorldGraphNode,
+      visited: (state.visitedCollections?.length ?? 0) > 0,
+      accentHex: firstCol?.palette[0] ?? '#7ab8f5',
+      plasmaHex: firstCol?.palette[1] ?? '#00d0ff',
+      phaseSeed: 6.2,
+    });
+    atriumGroup.add(collectionsPortal);
+    registerTarget(collectionsPortal, {
+      id: 'THRESHOLD_COLLECTION_HUB',
+      kind: 'collection-portal',
+      collectionId: firstCol?.id ?? 'quantum-reunion',
+      title: `♫ @Neuromicon · ${CHANNEL_COLLECTIONS.length} Albums`,
+      titleRu: `♫ @Neuromicon · ${CHANNEL_COLLECTIONS.length} альбомов`,
+      subtitle: `${ALL_CHANNEL_TRACK_WORLDS.length} Track Rooms & Video Player`,
+      subtitleRu: `${ALL_CHANNEL_TRACK_WORLDS.length} комнат треков и видеоплеер`,
+    });
+
     buildPortalFloorTetherHalos(
       atriumGroup,
       [
         ...cosmicDoorsSpec.map((s) => ({ x: s.x, z: s.z })),
         { x: 0, z: 14.2 },
+        { x: -12.6, z: 1.8 },
         ...STANDALONE_MUSIC_WORLDS.map((w) => ({
           x: w.portalPos[0],
           z: w.portalPos[1],
@@ -2601,6 +2645,24 @@ export class CorridorBuilder {
         });
       }
     });
+
+    return {
+      screenConfig: {
+        id: 'SPATIAL_ART_THRESHOLD_INTRO',
+        worldPosition: [0, 2.45, -10.19],
+        rotationY: 0,
+        widthMeters: 3.6,
+        heightMeters: 2.025,
+        youtubeId: YOUTUBE_INTRO_HERO_ID,
+        title: '00 · Neuromicon Intro',
+        titleRu: '00 · Neuromicon (Интро)',
+        subtitle: 'Central Universe Cinema',
+        subtitleRu: 'Центральный кинозал',
+        symbol: '00',
+        accentHex: '#00d0ff',
+        mode: 'intro',
+      },
+    };
   }
 
   /**

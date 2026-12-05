@@ -5,11 +5,14 @@
 
 import React, { useEffect, useState } from 'react';
 import {
+  ALL_CHANNEL_TRACK_WORLDS,
+  CHANNEL_COLLECTION_BY_ID,
+  CHANNEL_COLLECTIONS,
+  getCollectionTracks,
   getWeeklyEpochSnapshot,
   NEUROMICON_IDENTITY,
   NEUROMICON_LINKS,
   NEUROMICON_SECTORS,
-  STANDALONE_MUSIC_WORLDS,
 } from './data/neuromiconCatalog';
 import { webxrManager } from './engine/xr/webxrManager';
 import { Locale, t } from './i18n/strings';
@@ -54,8 +57,13 @@ export default function App() {
   const [entryWorldVideoId, setEntryWorldVideoId] = useState<string | null>(
     null
   );
+  const [initialAutoplaySpatial, setInitialAutoplaySpatial] =
+    useState<boolean>(false);
   const [entryAsideTab, setEntryAsideTab] = useState<'worlds' | 'sectors'>(
     'worlds'
+  );
+  const [selectedEntryCollectionId, setSelectedEntryCollectionId] = useState<string>(
+    CHANNEL_COLLECTIONS[0]?.id ?? 'quantum-reunion'
   );
   const [vrSupported, setVrSupported] = useState<boolean>(false);
   const [activeSection, setActiveSection] =
@@ -148,11 +156,24 @@ export default function App() {
     setActiveSection('labyrinth');
   };
 
-  const handleEnterMusicWorldFromLanding = (worldId: string) => {
+  const handleEnterCollectionHall = (collectionId: string) => {
+    spatialAudioSystem.start();
+    onboardingFSM.startFromEntryGesture();
+    hubPlayerState.enterCollectionHall(collectionId);
+    setInitialObservatoryTab('none');
+    setHasEnteredWorld(true);
+    setActiveSection('labyrinth');
+  };
+
+  const handleEnterMusicWorldFromLanding = (
+    worldId: string,
+    autoplayIn3D = false
+  ) => {
     spatialAudioSystem.start();
     onboardingFSM.startFromEntryGesture();
     hubPlayerState.enterMusicWorld(worldId);
     setInitialObservatoryTab('none');
+    setInitialAutoplaySpatial(autoplayIn3D);
     setHasEnteredWorld(true);
     setActiveSection('labyrinth');
   };
@@ -306,7 +327,10 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => setEntryTheatreIndex(0)}
+                    onClick={() => {
+                      setInitialAutoplaySpatial(true);
+                      void handleEnterWorld(false, 'none');
+                    }}
                     className="inline-flex min-h-12 items-center gap-2 rounded-md border border-white/20 bg-[#070b14] px-4 font-mono text-xs font-semibold text-white transition hover:border-[#00d0ff]"
                   >
                     {`▶ ${t('entry.watch_intro', loc)}`}
@@ -348,7 +372,9 @@ export default function App() {
                           : 'border-white/15 text-[#9fb1c8] hover:text-white'
                       }`}
                     >
-                      {isRu ? 'Миры · 6' : 'Worlds · 6'}
+                      {isRu
+                        ? `Альбомы · ${CHANNEL_COLLECTIONS.length}`
+                        : `Albums · ${CHANNEL_COLLECTIONS.length}`}
                     </button>
                     <button
                       type="button"
@@ -372,40 +398,101 @@ export default function App() {
                 </div>
 
                 {entryAsideTab === 'worlds' ? (
-                  <div className="mt-3.5 space-y-2 border-t border-white/10 pt-3.5">
-                    {STANDALONE_MUSIC_WORLDS.map((w) => (
-                      <div
-                        key={w.id}
-                        className="w-full flex items-center justify-between gap-2 rounded border border-white/10 bg-[#04070e] px-3 py-2 hover:border-white/30 transition-colors"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleEnterMusicWorldFromLanding(w.id)}
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <div className="flex items-center gap-1.5 text-sm text-[#edf2f8] truncate">
-                            <span style={{ color: w.palette[0] }}>
-                              {w.symbol}
-                            </span>
-                            <span className="truncate">
-                              {isRu ? w.titleRu : w.title}
-                            </span>
-                          </div>
-                          <div className="font-mono text-[9px] text-[#8fa1b8] truncate">
-                            {isRu ? w.subtitleRu : w.subtitle}
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEntryWorldVideoId(w.id)}
-                          className="shrink-0 px-2 py-1 rounded border border-[#00d0ff]/40 font-mono text-[9px] text-[#00d0ff] hover:bg-[#00d0ff] hover:text-[#03070e] transition-colors"
-                          title={isRu ? 'Смотреть видео в плеере' : 'Play In-Game Video'}
-                        >
-                          ▶
-                        </button>
+                  (() => {
+                    const activeCol =
+                      CHANNEL_COLLECTION_BY_ID[selectedEntryCollectionId] ??
+                      CHANNEL_COLLECTIONS[0];
+                    const colTracks = getCollectionTracks(activeCol.id);
+                    return (
+                      <div className="mt-3.5 space-y-2.5 border-t border-white/10 pt-3.5">
+                        <div className="flex items-center gap-2">
+                          <select
+                            aria-label={
+                              isRu ? 'Выбрать альбом' : 'Select @Neuromicon album'
+                            }
+                            value={activeCol.id}
+                            onChange={(e) =>
+                              setSelectedEntryCollectionId(e.target.value)
+                            }
+                            className="min-w-0 flex-1 rounded border border-white/15 bg-[#03050b] px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-[#00d0ff] focus:outline-none"
+                          >
+                            {CHANNEL_COLLECTIONS.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {`${c.symbol} ${isRu ? c.titleRu : c.title} (${c.trackCount})`}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => handleEnterCollectionHall(activeCol.id)}
+                            className="shrink-0 rounded bg-[#e5c158] px-3 py-1.5 font-mono text-[10px] font-bold text-[#070a12] hover:bg-[#f2d681]"
+                          >
+                            {isRu ? '3D-зал ↗' : '3D Hall ↗'}
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5 max-h-[252px] overflow-y-auto pr-1">
+                          {colTracks.map((w, idx) => (
+                            <div
+                              key={w.id}
+                              className="w-full flex items-center justify-between gap-2 rounded border border-white/10 bg-[#04070e] px-3 py-1.5 hover:border-white/30 transition-colors"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleEnterMusicWorldFromLanding(w.id)
+                                }
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="flex items-center gap-1.5 text-sm text-[#edf2f8] truncate">
+                                  <span
+                                    className="font-mono text-[10px] shrink-0"
+                                    style={{ color: w.palette[0] }}
+                                  >
+                                    {String(idx + 1).padStart(2, '0')}
+                                  </span>
+                                  <span className="truncate">
+                                    {isRu ? w.titleRu : w.title}
+                                  </span>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleEnterMusicWorldFromLanding(w.id, true)
+                                }
+                                className="shrink-0 px-2 py-1 rounded border border-[#00d0ff]/40 font-mono text-[9px] text-[#00d0ff] hover:bg-[#00d0ff] hover:text-[#03070e] transition-colors"
+                                title={
+                                  isRu
+                                    ? 'Смотреть видео в плеере'
+                                    : 'Play In-Game Video'
+                                }
+                              >
+                                ▶
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between font-mono text-[10px] text-[#8fa1b8] pt-1">
+                          <span>
+                            {isRu
+                              ? `${CHANNEL_COLLECTIONS.length} альбомов · ${ALL_CHANNEL_TRACK_WORLDS.length} комнат`
+                              : `${CHANNEL_COLLECTIONS.length} albums · ${ALL_CHANNEL_TRACK_WORLDS.length} rooms`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleEnterWorld(false, 'archive')
+                            }
+                            className="text-[#00d0ff] hover:underline"
+                          >
+                            {isRu ? 'Весь каталог ↗' : 'All 221 ↗'}
+                          </button>
+                        </div>
                       </div>
-                    ))}
-                  </div>
+                    );
+                  })()
                 ) : (
                   <div className="mt-3.5 space-y-2 border-t border-white/10 pt-3.5">
                     {NEUROMICON_SECTORS.map((sec) => (
@@ -483,6 +570,11 @@ export default function App() {
               setEntryWorldVideoId(null);
               handleEnterRoom(roomId);
             }}
+            onEnterCollectionHall={(collectionId) => {
+              setEntryTheatreIndex(null);
+              setEntryWorldVideoId(null);
+              handleEnterCollectionHall(collectionId);
+            }}
             onEnterMusicWorld={(worldId) => {
               setEntryTheatreIndex(null);
               setEntryWorldVideoId(null);
@@ -553,6 +645,8 @@ export default function App() {
             lang={loc}
             playerState={playerState}
             initialObservatoryTab={initialObservatoryTab}
+            initialAutoplaySpatial={initialAutoplaySpatial}
+            onConsumedAutoplaySpatial={() => setInitialAutoplaySpatial(false)}
             onOpenStudioSection={(sec) => setActiveSection(sec)}
           />
         )}

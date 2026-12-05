@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { SpatialInteractiveTarget } from '../corridor/corridorBuilder';
 import {
+  CHANNEL_COLLECTION_BY_ID,
   NEUROMICON_NODE_BY_ROOM_ID,
   STANDALONE_WORLD_BY_ID,
   THRESHOLD_SPATIAL_ZONES,
@@ -27,6 +28,8 @@ interface LabyrinthViewportProps {
   lang?: Locale;
   playerState: PlayerState;
   initialObservatoryTab?: ActiveObservatoryTab;
+  initialAutoplaySpatial?: boolean;
+  onConsumedAutoplaySpatial?: () => void;
   onOpenStudioSection?: (
     section: 'protocol' | 'manifests' | 'registry' | 'validator'
   ) => void;
@@ -34,6 +37,8 @@ interface LabyrinthViewportProps {
 
 export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
   initialObservatoryTab = 'none',
+  initialAutoplaySpatial = false,
+  onConsumedAutoplaySpatial,
   onOpenStudioSection,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -87,6 +92,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
   const [whisperText, setWhisperText] = useState<string | null>(null);
   const [captionText, setCaptionText] = useState<string | null>(null);
   const [isTouchViewport, setIsTouchViewport] = useState<boolean>(false);
+  const [spatialPlaying, setSpatialPlaying] = useState<boolean>(false);
   const [stickKnob, setStickKnob] = useState<{ x: number; y: number }>({
     x: 0,
     y: 0,
@@ -366,6 +372,12 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
 
+    if (target.kind === 'collection-portal' && target.collectionId) {
+      spatialAudioSystem.triggerChime(523.25);
+      eng?.transitionToDestination(`COLLECTION_HALL:${target.collectionId}`);
+      return;
+    }
+
     if (target.kind === 'standalone-world-portal' && target.musicWorldId) {
       spatialAudioSystem.triggerChime(587.33);
       eng?.transitionToDestination(`MUSIC_WORLD:${target.musicWorldId}`);
@@ -374,9 +386,13 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
 
     if (target.kind === 'standalone-video' && target.musicWorldId) {
       spatialAudioSystem.triggerChime(523.25);
-      setTheatreVideoIndex(null);
-      setTheatreMediaMode('youtube');
-      setTheatreWorldId(target.musicWorldId);
+      if (eng) {
+        eng.activateSpatialArtPlayer(!eng.spatialArtPlayer.isVideoPlaying());
+      } else {
+        setTheatreVideoIndex(null);
+        setTheatreMediaMode('youtube');
+        setTheatreWorldId(target.musicWorldId);
+      }
       return;
     }
 
@@ -451,9 +467,13 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
 
     if (target.kind === 'website-intro-cinema') {
       spatialAudioSystem.triggerChime(523.25);
-      setTheatreWorldId(null);
-      setTheatreMediaMode('youtube');
-      setTheatreVideoIndex(0);
+      if (eng) {
+        eng.activateSpatialArtPlayer(!eng.spatialArtPlayer.isVideoPlaying());
+      } else {
+        setTheatreWorldId(null);
+        setTheatreMediaMode('youtube');
+        setTheatreVideoIndex(0);
+      }
       return;
     }
     if (target.kind === 'website-music-sanctuary') {
@@ -503,6 +523,60 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
     engineRef.current = engine;
+    engine.spatialArtPlayer.attachContainer(container);
+    engine.spatialArtPlayer.setCallbacks({
+      onPlayStateChange: (playing) => {
+        setSpatialPlaying(playing);
+        if (playing) {
+          spatialAudioSystem.pauseGameAudio();
+        } else if (!engine.isPaused()) {
+          spatialAudioSystem.resumeGameAudio();
+        }
+      },
+      onFocusRequested: () => {
+        engine.focusOnSpatialArtScreen();
+      },
+      onPrevTrack: (cfg) => {
+        const wasPlaying = engine.spatialArtPlayer.isVideoPlaying();
+        if (cfg.mode === 'collection' && cfg.prevWorldId) {
+          engine.setSpatialCollectionTrack(cfg.prevWorldId, wasPlaying);
+        } else if (cfg.mode === 'track' && cfg.prevWorldId) {
+          if (wasPlaying) engine.requestSpatialAutoplayOnNextTransition();
+          engine.transitionToDestination(`MUSIC_WORLD:${cfg.prevWorldId}`);
+        }
+      },
+      onNextTrack: (cfg) => {
+        const wasPlaying = engine.spatialArtPlayer.isVideoPlaying();
+        if (cfg.mode === 'collection' && cfg.nextWorldId) {
+          engine.setSpatialCollectionTrack(cfg.nextWorldId, wasPlaying);
+        } else if (cfg.mode === 'track' && cfg.nextWorldId) {
+          if (wasPlaying) engine.requestSpatialAutoplayOnNextTransition();
+          engine.transitionToDestination(`MUSIC_WORLD:${cfg.nextWorldId}`);
+        }
+      },
+      onOpenTrackRoom: (worldId) => {
+        if (engine.spatialArtPlayer.isVideoPlaying()) {
+          engine.requestSpatialAutoplayOnNextTransition();
+        }
+        engine.transitionToDestination(`MUSIC_WORLD:${worldId}`);
+      },
+      onExpandModal: (cfg) => {
+        engine.spatialArtPlayer.setPlaying(false);
+        if (cfg.mode === 'intro') {
+          setTheatreWorldId(null);
+          setTheatreMediaMode('youtube');
+          setTheatreVideoIndex(0);
+        } else if (cfg.musicWorldId) {
+          setTheatreVideoIndex(null);
+          setTheatreMediaMode('youtube');
+          setTheatreWorldId(cfg.musicWorldId);
+        }
+      },
+    });
+    if (initialAutoplaySpatial) {
+      engine.requestSpatialAutoplayOnNextTransition();
+      onConsumedAutoplaySpatial?.();
+    }
     engine.setOnPortalProximityEnter((target) => {
       executeSpatialActionRef.current(target);
     });
@@ -571,6 +645,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
         } else if (
           curState.location === 'corridor' ||
           curState.location === 'gallery' ||
+          curState.location === 'collection-hall' ||
           curState.location === 'music-world'
         ) {
           engine.transitionToDestination('THRESHOLD');
@@ -616,6 +691,15 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    const occluded =
+      isPaused ||
+      observatoryTab !== 'none' ||
+      theatreVideoIndex !== null ||
+      theatreWorldId !== null;
+    engineRef.current?.spatialArtPlayer.setOverlayOccluded(occluded);
+  }, [isPaused, observatoryTab, theatreVideoIndex, theatreWorldId]);
+
   const handleCanvasClick = () => {
     spatialAudioSystem.start();
   };
@@ -625,9 +709,19 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       ? NEUROMICON_NODE_BY_ROOM_ID[hubState.currentRoomId]
       : undefined;
 
+  const currentCollectionMeta =
+    hubState.location === 'collection-hall' && hubState.currentCollectionId
+      ? CHANNEL_COLLECTION_BY_ID[hubState.currentCollectionId] ?? null
+      : null;
+
   const currentMusicWorld =
     hubState.location === 'music-world' && hubState.currentMusicWorldId
       ? STANDALONE_WORLD_BY_ID[hubState.currentMusicWorldId] ?? null
+      : null;
+
+  const currentTrackCollectionMeta =
+    currentMusicWorld?.collectionId
+      ? CHANNEL_COLLECTION_BY_ID[currentMusicWorld.collectionId] ?? null
       : null;
 
   const channelLocationLabel =
@@ -635,6 +729,10 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       ? t('nav.nexus', loc)
       : hubState.location === 'gallery'
       ? t('nav.gallery', loc)
+      : currentCollectionMeta
+      ? `${currentCollectionMeta.symbol} ${
+          isRu ? currentCollectionMeta.titleRu : currentCollectionMeta.title
+        }`
       : currentMusicWorld
       ? `${currentMusicWorld.symbol} ${
           isRu ? currentMusicWorld.titleRu : currentMusicWorld.title
@@ -654,6 +752,8 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
   const activeChannel =
     hubState.location === 'room' && hubState.currentRoomId
       ? hubState.currentRoomId
+      : currentCollectionMeta
+      ? `COLLECTION_${currentCollectionMeta.id.toUpperCase()}`
       : currentMusicWorld
       ? `WORLD_${currentMusicWorld.id.toUpperCase()}`
       : hubState.location === 'corridor'
@@ -725,7 +825,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       />
 
       {/* Minimal Center Reticle */}
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+      <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
         <div className="relative flex items-center justify-center">
           <div
             className={`w-2 h-2 rounded-full transition-all duration-150 ${
@@ -767,8 +867,13 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       </div>
 
       {/* Single Clean Bottom Target Readout or Room Return Bar */}
-      {hoveredTarget ? (
-        <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 max-w-[88vw] bg-[#040710]/94 border border-[#00d0ff]/60 px-4 py-2 rounded-md text-center shadow-[0_10px_28px_rgba(0,0,0,0.85)]">
+      {hoveredTarget &&
+      !(
+        spatialPlaying &&
+        (hoveredTarget.kind === 'standalone-video' ||
+          hoveredTarget.kind === 'website-intro-cinema')
+      ) ? (
+        <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 z-10 max-w-[88vw] bg-[#040710]/94 border border-[#00d0ff]/60 px-4 py-2 rounded-md text-center shadow-[0_10px_28px_rgba(0,0,0,0.85)]">
           <div className="font-display text-sm font-semibold text-white tracking-wide truncate">
             {isOnboardingActive &&
             hoveredTarget.kind === 'onboarding-pedestal'
@@ -790,7 +895,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
             onPointerDown={stopUiPointerProp}
             onPointerUp={stopUiPointerProp}
             onClick={stopUiPointerProp}
-            className="pointer-events-auto absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-md border border-white/15 bg-[#050812]/94 px-2.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.8)] font-mono text-[10px]"
+            className="pointer-events-auto absolute bottom-6 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 rounded-md border border-white/15 bg-[#050812]/94 px-2.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.8)] font-mono text-[10px]"
           >
             {hubState.location === 'room' && currentRoomNode ? (
               <>
@@ -816,7 +921,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
                   }`}
                 </button>
               </>
-            ) : currentMusicWorld ? (
+            ) : currentCollectionMeta ? (
               <>
                 <button
                   onClick={() => handleGoToZone('nexus')}
@@ -826,14 +931,92 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
                 </button>
                 <span className="h-3 w-px bg-white/15" />
                 <button
+                  onClick={() => setObservatoryTab('archive')}
+                  className="px-2.5 py-1 rounded text-[#e5c158] hover:text-white"
+                >
+                  {t('nav.albums', loc)}
+                </button>
+                <span className="h-3 w-px bg-white/15" />
+                <button
+                  onClick={() =>
+                    engineRef.current?.activateSpatialArtPlayer(!spatialPlaying)
+                  }
+                  className={`px-3 py-1 rounded font-bold ${
+                    spatialPlaying
+                      ? 'bg-[#e5c158] text-[#070a12]'
+                      : 'bg-[#00d0ff] text-[#03070e]'
+                  }`}
+                >
+                  {spatialPlaying
+                    ? `■ ${t('artplayer.stop', loc)}`
+                    : `▶ ${t('artplayer.play', loc)}`}
+                </button>
+                <button
                   onClick={() => {
+                    engineRef.current?.spatialArtPlayer.setPlaying(false);
+                    const activeId =
+                      engineRef.current?.spatialArtPlayer.getActiveConfig()
+                        ?.musicWorldId ?? currentCollectionMeta.featuredWorldId;
+                    setTheatreVideoIndex(null);
+                    setTheatreMediaMode('youtube');
+                    setTheatreWorldId(activeId);
+                  }}
+                  title={t('artplayer.expand', loc)}
+                  className="px-2 py-1 rounded border border-white/15 text-[#dce6f5] hover:border-white/40"
+                >
+                  ⤢
+                </button>
+              </>
+            ) : currentMusicWorld ? (
+              <>
+                {currentTrackCollectionMeta && (
+                  <>
+                    <button
+                      onClick={() => {
+                        spatialAudioSystem.start();
+                        engineRef.current?.transitionToDestination(
+                          `COLLECTION_HALL:${currentTrackCollectionMeta.id}`
+                        );
+                      }}
+                      className="px-2.5 py-1 rounded text-[#e5c158] hover:text-white"
+                    >
+                      {`← ${t('worlds.back_album', loc)}`}
+                    </button>
+                    <span className="h-3 w-px bg-white/15" />
+                  </>
+                )}
+                <button
+                  onClick={() => handleGoToZone('nexus')}
+                  className="px-2.5 py-1 rounded text-[#d2dce8] hover:text-[#00d0ff]"
+                >
+                  {`← ${t('nav.nexus', loc)}`}
+                </button>
+                <span className="h-3 w-px bg-white/15" />
+                <button
+                  onClick={() =>
+                    engineRef.current?.activateSpatialArtPlayer(!spatialPlaying)
+                  }
+                  className={`px-3 py-1 rounded font-bold ${
+                    spatialPlaying
+                      ? 'bg-[#e5c158] text-[#070a12]'
+                      : 'bg-[#00d0ff] text-[#03070e]'
+                  }`}
+                >
+                  {spatialPlaying
+                    ? `■ ${t('artplayer.stop', loc)}`
+                    : `▶ ${t('artplayer.play', loc)}`}
+                </button>
+                <button
+                  onClick={() => {
+                    engineRef.current?.spatialArtPlayer.setPlaying(false);
                     setTheatreVideoIndex(null);
                     setTheatreMediaMode('youtube');
                     setTheatreWorldId(currentMusicWorld.id);
                   }}
-                  className="px-3 py-1 rounded bg-[#00d0ff] text-[#03070e] font-bold"
+                  title={t('artplayer.expand', loc)}
+                  className="px-2 py-1 rounded border border-white/15 text-[#dce6f5] hover:border-white/40"
                 >
-                  {`▶ ${t('nav.watch_in_game', loc)}`}
+                  ⤢
                 </button>
               </>
             ) : (
@@ -904,7 +1087,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
 
       {/* Subtle Whisper / Audio Captions */}
       {whisperText && (
-        <div className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 bg-[#050811]/95 border border-[#e5c158]/60 px-5 py-2.5 rounded-md shadow-xl">
+        <div className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 z-10 bg-[#050811]/95 border border-[#e5c158]/60 px-5 py-2.5 rounded-md shadow-xl">
           <p className="font-display text-sm tracking-[0.16em] text-white">
             {whisperText}
           </p>
@@ -912,7 +1095,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       )}
 
       {captionText && (
-        <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 bg-[#050811]/95 border border-white/25 px-4 py-2 rounded-md text-xs font-mono text-white shadow-xl">
+        <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 z-10 bg-[#050811]/95 border border-white/25 px-4 py-2 rounded-md text-xs font-mono text-white shadow-xl">
           {captionText}
         </div>
       )}
@@ -1001,10 +1184,8 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
 
           <button
             onClick={() => {
-              if (currentMusicWorld) {
-                setTheatreVideoIndex(null);
-                setTheatreMediaMode('youtube');
-                setTheatreWorldId(currentMusicWorld.id);
+              if (currentMusicWorld || currentCollectionMeta || hubState.location === 'threshold') {
+                engineRef.current?.activateSpatialArtPlayer(!spatialPlaying);
               } else {
                 setTheatreWorldId(null);
                 setTheatreMediaMode(currentRoomNode ? 'artwork-audio' : 'youtube');
@@ -1013,19 +1194,27 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
             }}
             aria-label={
               currentMusicWorld
-                ? `${t('nav.watch_in_game', loc)}: ${isRu ? currentMusicWorld.titleRu : currentMusicWorld.title}`
+                ? `${t('artplayer.play', loc)}: ${isRu ? currentMusicWorld.titleRu : currentMusicWorld.title}`
+                : currentCollectionMeta
+                ? `${t('artplayer.play', loc)}: ${isRu ? currentCollectionMeta.titleRu : currentCollectionMeta.title}`
                 : currentRoomNode
                 ? `${t('nav.watch_in_game', loc)}: ${currentRoomNode.num}`
-                : `${t('nav.watch_in_game', loc)}: 00`
+                : `${t('artplayer.play', loc)}: 00`
             }
-            title={t('nav.watch_in_game', loc)}
-            className="hidden sm:inline-block px-3 py-1.5 rounded bg-[#00d0ff] text-[#03070e] font-bold hover:bg-[#5ce0ff] transition-colors"
+            title={t('artplayer.play', loc)}
+            className={`hidden sm:inline-block px-3 py-1.5 rounded font-bold transition-colors ${
+              spatialPlaying
+                ? 'bg-[#e5c158] text-[#070a12] hover:bg-[#f2d681]'
+                : 'bg-[#00d0ff] text-[#03070e] hover:bg-[#5ce0ff]'
+            }`}
           >
             {currentMusicWorld
-              ? `▶ ${currentMusicWorld.symbol}`
+              ? `${spatialPlaying ? '■' : '▶'} ${currentMusicWorld.symbol}`
+              : currentCollectionMeta
+              ? `${spatialPlaying ? '■' : '▶'} ${currentCollectionMeta.symbol}`
               : currentRoomNode
               ? `◈ ${currentRoomNode.num}`
-              : '▶ 00'}
+              : `${spatialPlaying ? '■' : '▶'} 00`}
           </button>
         </nav>
 
@@ -1247,9 +1436,23 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
         }}
         onOpenStandaloneVideo={(worldId) => {
           setObservatoryTab('none');
-          setTheatreVideoIndex(null);
-          setTheatreMediaMode('youtube');
-          setTheatreWorldId(worldId);
+          spatialAudioSystem.start();
+          const st = hubPlayerState.getState();
+          const targetWorld = STANDALONE_WORLD_BY_ID[worldId];
+          if (
+            st.location === 'collection-hall' &&
+            targetWorld?.collectionId === st.currentCollectionId &&
+            engineRef.current
+          ) {
+            engineRef.current.setSpatialCollectionTrack(worldId, true);
+            return;
+          }
+          if (engineRef.current) {
+            engineRef.current.requestSpatialAutoplayOnNextTransition();
+            engineRef.current.transitionToDestination(`MUSIC_WORLD:${worldId}`);
+          } else {
+            hubPlayerState.enterMusicWorld(worldId);
+          }
         }}
         onEnterRoom={(roomId) => {
           spatialAudioSystem.start();
@@ -1276,6 +1479,16 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
             engineRef.current.transitionToDestination('GALLERY');
           } else {
             hubPlayerState.enterGallery();
+          }
+        }}
+        onEnterCollectionHall={(collectionId) => {
+          spatialAudioSystem.start();
+          if (engineRef.current) {
+            engineRef.current.transitionToDestination(
+              `COLLECTION_HALL:${collectionId}`
+            );
+          } else {
+            hubPlayerState.enterCollectionHall(collectionId);
           }
         }}
         onEnterMusicWorld={(worldId) => {
@@ -1325,6 +1538,16 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
             });
           } else {
             hubPlayerState.enterRoom(roomId);
+          }
+        }}
+        onEnterCollectionHall={(collectionId) => {
+          spatialAudioSystem.start();
+          if (engineRef.current) {
+            engineRef.current.transitionToDestination(
+              `COLLECTION_HALL:${collectionId}`
+            );
+          } else {
+            hubPlayerState.enterCollectionHall(collectionId);
           }
         }}
         onEnterMusicWorld={(worldId) => {

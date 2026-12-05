@@ -16,7 +16,11 @@ import {
   roomStreamer,
 } from '../src/world/roomStreamer';
 import { deriveProceduralRoomConfig } from '../src/world/proceduralRoomGenerator';
-import { assertUniqueYoutubeVideoIds } from '../src/data/neuromiconCatalog';
+import {
+  ALL_CHANNEL_TRACK_WORLDS,
+  CHANNEL_COLLECTIONS,
+  assertUniqueYoutubeVideoIds,
+} from '../src/data/neuromiconCatalog';
 import { RoomContext } from '../src/room-sdk';
 import room0000 from '../main-maze/room.json';
 import room0001 from '../rooms/ArtMaze-Room-0001/room.json';
@@ -142,9 +146,13 @@ export function runRepositoryValidationSuite(): {
     configKeys.add(key);
   }
 
-  // 6. Validate zero duplicate YouTube video IDs across 00..25 + Archive + Standalone Worlds
+  // 6. Validate zero duplicate YouTube video IDs across 00..25 + all 14 @Neuromicon Collections (221 tracks)
   const ytReport = assertUniqueYoutubeVideoIds();
-  const youtubeIdsUniquePassed = ytReport.unique && ytReport.totalIds >= 32;
+  const youtubeIdsUniquePassed =
+    ytReport.unique &&
+    ytReport.totalIds >= 248 &&
+    CHANNEL_COLLECTIONS.length === 14 &&
+    ALL_CHANNEL_TRACK_WORLDS.length >= 221;
 
   return {
     passed:

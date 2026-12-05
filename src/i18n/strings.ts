@@ -246,6 +246,46 @@ export const I18N_STRINGS: Record<string, I18nEntry> = {
     ru: 'Вернуться в центр',
     justification: 'Returns player from a standalone musical world back to Threshold.',
   },
+  'nav.albums': {
+    en: 'Channel Albums',
+    ru: 'Альбомы канала',
+    justification: 'Identifies the 14 walkable @Neuromicon channel album halls.',
+  },
+  'nav.search_tracks': {
+    en: 'Filter 221 tracks...',
+    ru: 'Поиск по 221 треку...',
+    justification: 'Placeholder for filtering the complete @Neuromicon channel track index.',
+  },
+  'worlds.back_album': {
+    en: 'Return to Album Hall',
+    ru: 'Назад в зал альбома',
+    justification: 'Returns player from an individual track world to its collection hall.',
+  },
+  'artplayer.play': {
+    en: 'Play in 3D Stage',
+    ru: 'Играть на 3D-сцене',
+    justification: 'Starts embedded YouTube playback directly inside the 3D monument screen.',
+  },
+  'artplayer.stop': {
+    en: 'Art Cover',
+    ru: 'Арт-экран',
+    justification: 'Returns the 3D screen from live video back to its ambient art state.',
+  },
+  'artplayer.focus': {
+    en: 'Center View',
+    ru: 'Ракурс',
+    justification: 'Smoothly aligns the camera in front of the 3D Art-Player.',
+  },
+  'artplayer.expand': {
+    en: 'Tracklist & Notes',
+    ru: 'Список и детали',
+    justification: 'Opens optional detailed tracklist and essays overlay.',
+  },
+  'artplayer.open_room': {
+    en: '3D Track Room',
+    ru: 'В 3D-комнату',
+    justification: 'Enters the dedicated 3D world of the active album hall track.',
+  },
 };
 
 export function t(key: string, locale: Locale = 'ru'): string {

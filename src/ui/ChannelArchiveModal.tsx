@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ALL_CHANNEL_TRACK_WORLDS,
   APPLE_MUSIC_ALBUM,
   APPLE_MUSIC_ALBUM_META,
+  CHANNEL_COLLECTION_BY_ID,
+  CHANNEL_COLLECTIONS,
+  getCollectionTracks,
   getWeeklyEpochSnapshot,
   NEUROMICON_IDENTITY,
   NEUROMICON_INTRO_NODE,
   NEUROMICON_LINK_GROUPS,
   NEUROMICON_NODES,
   NEUROMICON_SECTORS,
-  STANDALONE_MUSIC_WORLDS,
 } from '../data/neuromiconCatalog';
 import { HubRenderTelemetry } from '../engine/hubEngine';
 import { Locale, t } from '../i18n/strings';
@@ -37,6 +40,7 @@ interface ChannelArchiveModalProps {
   onEnterRoom: (roomId: string) => void;
   onEnterSector: (segment: 1 | 2 | 3) => void;
   onEnterGallery?: () => void;
+  onEnterCollectionHall?: (collectionId: string) => void;
   onEnterMusicWorld?: (worldId: string) => void;
   onSyncPausePanel: () => void;
   onReplayAwakening: () => void;
@@ -54,12 +58,18 @@ export const ChannelArchiveModal: React.FC<ChannelArchiveModalProps> = ({
   onEnterRoom,
   onEnterSector,
   onEnterGallery,
+  onEnterCollectionHall,
   onEnterMusicWorld,
   onSyncPausePanel,
   onReplayAwakening,
 }) => {
   const [sectorFilter, setSectorFilter] = useState<'ALL' | 'A' | 'B' | 'C' | 'D'>('ALL');
   const [selectedMapRoomId, setSelectedMapRoomId] = useState<string>('ROOM_001');
+  const [selectedCollectionId, setSelectedCollectionId] = useState<string>('ALL');
+  const [trackSearch, setTrackSearch] = useState<string>('');
+  const [musicAlbumId, setMusicAlbumId] = useState<string>(
+    CHANNEL_COLLECTIONS[0]?.id ?? 'quantum-reunion'
+  );
   const [epoch, setEpoch] = useState(() => getWeeklyEpochSnapshot());
   const [nowPlayingTrack, setNowPlayingTrack] = useState<string>(() =>
     spatialAudioSystem.getCurrentTrackLabel()
@@ -113,6 +123,25 @@ export const ChannelArchiveModal: React.FC<ChannelArchiveModalProps> = ({
   const selectedMapSector =
     NEUROMICON_SECTORS.find((s) => s.id === selectedMapNode.sectorId) ??
     NEUROMICON_SECTORS[0];
+
+  const normalizedQuery = trackSearch.trim().toLowerCase();
+  const baseCollectionTracks =
+    selectedCollectionId === 'ALL'
+      ? ALL_CHANNEL_TRACK_WORLDS
+      : getCollectionTracks(selectedCollectionId);
+  const filteredChannelTracks = normalizedQuery
+    ? baseCollectionTracks.filter(
+        (w) =>
+          w.title.toLowerCase().includes(normalizedQuery) ||
+          w.titleRu.toLowerCase().includes(normalizedQuery) ||
+          (w.collectionTitle ?? '').toLowerCase().includes(normalizedQuery)
+      )
+    : baseCollectionTracks;
+  const activeCollectionMeta =
+    selectedCollectionId === 'ALL'
+      ? null
+      : CHANNEL_COLLECTION_BY_ID[selectedCollectionId] ?? null;
+  const musicAlbumTracks = getCollectionTracks(musicAlbumId);
 
   const visitedCount = hubState.visitedRooms.length;
   const viewedArtCount = hubState.inspectedArtworks?.length ?? 0;
@@ -401,75 +430,260 @@ export const ChannelArchiveModal: React.FC<ChannelArchiveModalProps> = ({
                 </div>
               </div>
 
-              {/* 6 Standalone Musical Worlds Shelf */}
-              <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* @Neuromicon 14 Album Halls & All 221 Track Worlds */}
+              <section className="space-y-4">
+                <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <div className="font-mono text-[10px] tracking-[0.2em] text-[#00d0ff]">
                       {isRu
-                        ? 'САМОСТОЯТЕЛЬНЫЕ МУЗЫКАЛЬНЫЕ МИРЫ · @NEUROMICON'
-                        : 'STANDALONE MUSICAL WORLDS · @NEUROMICON'}
+                        ? `@NEUROMICON · ${CHANNEL_COLLECTIONS.length} АЛЬБОМОВ · ${ALL_CHANNEL_TRACK_WORLDS.length} 3D-МИРОВ`
+                        : `@NEUROMICON · ${CHANNEL_COLLECTIONS.length} ALBUMS · ${ALL_CHANNEL_TRACK_WORLDS.length} 3D TRACK ROOMS`}
                     </div>
                     <p className="text-xs text-[#9fb1c8] mt-0.5">
                       {isRu
-                        ? 'Каждая композиция — отдельное 3D пространство и встроенный видеоплеер без повторов.'
-                        : 'Each track hosts an architectural 3D world and unique in-game video.'}
+                        ? 'Войдите в любой 3D-зал альбома или откройте трек в 3D-комнате и встроенном видеоплеере.'
+                        : 'Step into any 3D Album Collection Hall or open any track in its 3D world and video stage.'}
                     </p>
                   </div>
+
+                  <input
+                    type="search"
+                    value={trackSearch}
+                    onChange={(e) => setTrackSearch(e.target.value)}
+                    placeholder={t('nav.search_tracks', loc)}
+                    className="w-full sm:w-64 rounded border border-white/15 bg-[#03050b] px-3 py-1.5 text-xs text-white placeholder-[#5e6e85] focus:border-[#00d0ff] focus:outline-none"
+                  />
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {STANDALONE_MUSIC_WORLDS.map((w) => {
-                    const visited = hubState.visitedMusicWorlds?.includes(w.id);
+
+                {/* 14-Collection Filter Strip */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 font-mono text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCollectionId('ALL')}
+                    className={`shrink-0 px-3 py-1.5 rounded border transition-colors ${
+                      selectedCollectionId === 'ALL'
+                        ? 'bg-[#00d0ff] text-[#03070e] border-[#00d0ff] font-bold'
+                        : 'bg-white/[0.03] text-[#b4c0d2] border-white/12 hover:text-white'
+                    }`}
+                  >
+                    {isRu
+                      ? `Все альбомы (${CHANNEL_COLLECTIONS.length})`
+                      : `All Albums (${CHANNEL_COLLECTIONS.length})`}
+                  </button>
+                  {CHANNEL_COLLECTIONS.map((col) => {
+                    const active = selectedCollectionId === col.id;
                     return (
-                      <div
-                        key={w.id}
-                        className="p-3.5 rounded border border-white/12 bg-[#04070e] flex flex-col justify-between gap-3 hover:border-[#00d0ff]/55 transition-colors"
+                      <button
+                        key={col.id}
+                        type="button"
+                        onClick={() => setSelectedCollectionId(col.id)}
+                        className="shrink-0 px-3 py-1.5 rounded border transition-colors"
+                        style={{
+                          borderColor: active
+                            ? col.palette[0]
+                            : 'rgba(255,255,255,0.12)',
+                          backgroundColor: active
+                            ? `${col.palette[0]}24`
+                            : 'rgba(255,255,255,0.025)',
+                          color: active ? '#ffffff' : col.palette[0],
+                          fontWeight: active ? 700 : 500,
+                        }}
                       >
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between font-mono text-[10px]">
-                            <span style={{ color: w.palette[0] }}>
-                              {`${w.symbol} ${w.archetype.replace(/_/g, ' ').toUpperCase()}`}
-                            </span>
-                            {visited && (
-                              <span className="text-[#27e08a]">✓</span>
-                            )}
-                          </div>
-                          <div className="font-display text-base font-semibold text-white">
-                            {isRu ? w.titleRu : w.title}
-                          </div>
-                          <div className="text-xs text-[#9fb1c8]">
-                            {isRu ? w.subtitleRu : w.subtitle}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 font-mono text-[10px]">
-                          {onOpenStandaloneVideo && (
-                            <button
-                              type="button"
-                              aria-label={`${isRu ? 'Смотреть видео' : 'Watch video'}: ${isRu ? w.titleRu : w.title}`}
-                              onClick={() => onOpenStandaloneVideo(w.id)}
-                              className="px-2.5 py-1.5 rounded bg-[#00d0ff] text-[#03070e] font-bold hover:bg-[#5ce0ff]"
-                            >
-                              {`▶ ${isRu ? 'Видео' : 'Watch'}`}
-                            </button>
-                          )}
-                          {onEnterMusicWorld && (
-                            <button
-                              type="button"
-                              aria-label={`${isRu ? 'Войти в 3D-мир' : 'Enter 3D World'}: ${isRu ? w.titleRu : w.title}`}
-                              onClick={() => {
-                                onEnterMusicWorld(w.id);
-                                onClose();
-                              }}
-                              className="px-2.5 py-1.5 rounded border border-[#e5c158]/50 text-[#f5d98a] hover:bg-[#e5c158]/10"
-                            >
-                              {isRu ? 'Войти в 3D ↗' : 'Enter 3D ↗'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                        {`${col.symbol} ${isRu ? col.titleRu : col.title} · ${col.trackCount}`}
+                      </button>
                     );
                   })}
                 </div>
+
+                {/* Selected Album Hall Banner */}
+                {activeCollectionMeta && (
+                  <div className="p-3.5 rounded border border-white/15 bg-[#040814] flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div
+                        className="font-mono text-[10px] font-bold tracking-[0.18em]"
+                        style={{ color: activeCollectionMeta.palette[0] }}
+                      >
+                        {`${activeCollectionMeta.symbol} ${
+                          isRu ? '3D-ЗАЛ АЛЬБОМА' : '3D ALBUM HALL'
+                        } · ${activeCollectionMeta.trackCount} TRACKS`}
+                      </div>
+                      <div className="font-display text-lg font-semibold text-white">
+                        {isRu
+                          ? activeCollectionMeta.titleRu
+                          : activeCollectionMeta.title}
+                      </div>
+                      <div className="text-xs text-[#9fb1c8]">
+                        {isRu
+                          ? activeCollectionMeta.subtitleRu
+                          : activeCollectionMeta.subtitle}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono text-[10px]">
+                      {onOpenStandaloneVideo && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenStandaloneVideo(
+                              activeCollectionMeta.featuredWorldId
+                            )
+                          }
+                          className="px-3 py-2 rounded bg-[#00d0ff] text-[#03070e] font-bold hover:bg-[#5ce0ff]"
+                        >
+                          {`▶ ${t('nav.watch_in_game', loc)}`}
+                        </button>
+                      )}
+                      {onEnterCollectionHall && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onEnterCollectionHall(activeCollectionMeta.id);
+                            onClose();
+                          }}
+                          className="px-3.5 py-2 rounded bg-[#e5c158] text-[#070a12] font-bold hover:bg-[#f2d681]"
+                        >
+                          {isRu ? 'Войти в зал альбома ↗' : 'Enter 3D Album Hall ↗'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* When ALL is active and no search filter, show all 14 walkable 3D Album Halls clearly first */}
+                {selectedCollectionId === 'ALL' && !normalizedQuery && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                    {CHANNEL_COLLECTIONS.map((col) => {
+                      const colVisited = hubState.visitedCollections?.includes(col.id);
+                      return (
+                        <div
+                          key={col.id}
+                          className="p-3 rounded border border-white/12 bg-[#04070e] flex flex-col justify-between gap-2.5 hover:border-[#00d0ff]/55 transition-colors"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between font-mono text-[10px]">
+                              <span style={{ color: col.palette[0] }}>
+                                {`${col.symbol} ${col.trackCount} TRACKS`}
+                              </span>
+                              {colVisited && (
+                                <span className="text-[#27e08a]">✓</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedCollectionId(col.id)}
+                              className="text-left font-display text-base font-semibold text-white hover:text-[#00d0ff] block w-full truncate"
+                            >
+                              {isRu ? col.titleRu : col.title}
+                            </button>
+                            <div className="text-[11px] text-[#9fb1c8] truncate">
+                              {isRu ? col.subtitleRu : col.subtitle}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                            {onEnterCollectionHall && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onEnterCollectionHall(col.id);
+                                  onClose();
+                                }}
+                                className="px-2.5 py-1.5 rounded bg-[#e5c158] text-[#070a12] font-bold hover:bg-[#f2d681]"
+                              >
+                                {isRu ? '3D-зал ↗' : '3D Hall ↗'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedCollectionId(col.id)}
+                              className="px-2.5 py-1.5 rounded border border-white/15 text-[#dce5f0] hover:border-[#00d0ff]"
+                            >
+                              {isRu ? 'Треки' : 'Tracks'}
+                            </button>
+                            {onOpenStandaloneVideo && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenStandaloneVideo(col.featuredWorldId)
+                                }
+                                title={t('nav.watch_in_game', loc)}
+                                className="ml-auto px-2 py-1.5 rounded border border-[#00d0ff]/45 text-[#00d0ff] hover:bg-[#00d0ff] hover:text-[#03070e]"
+                              >
+                                ▶
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Track Rooms List (Filtered by Collection and/or Search) */}
+                {(selectedCollectionId !== 'ALL' || Boolean(normalizedQuery)) && (
+                  <div className="space-y-2">
+                    <div className="font-mono text-[10px] text-[#8fa1b8]">
+                      {`${filteredChannelTracks.length} ${
+                        isRu ? 'треков найдено' : 'tracks matching'
+                      }`}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[380px] overflow-y-auto pr-1">
+                      {filteredChannelTracks.map((w) => {
+                        const visited = hubState.visitedMusicWorlds?.includes(w.id);
+                        return (
+                          <div
+                            key={w.id}
+                            className="p-3 rounded border border-white/12 bg-[#04070e] flex flex-col justify-between gap-2.5 hover:border-[#00d0ff]/55 transition-colors"
+                          >
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex items-center justify-between font-mono text-[10px]">
+                                <span
+                                  style={{ color: w.palette[0] }}
+                                  className="truncate"
+                                >
+                                  {`${w.symbol} ${
+                                    isRu
+                                      ? w.collectionTitleRu ?? ''
+                                      : w.collectionTitle ?? ''
+                                  }`}
+                                </span>
+                                {visited && (
+                                  <span className="text-[#27e08a] shrink-0">✓</span>
+                                )}
+                              </div>
+                              <div className="font-display text-sm font-semibold text-white truncate">
+                                {`${String(w.trackNumber ?? 1).padStart(2, '0')} · ${
+                                  isRu ? w.titleRu : w.title
+                                }`}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 font-mono text-[10px]">
+                              {onOpenStandaloneVideo && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenStandaloneVideo(w.id)}
+                                  className="px-2.5 py-1 rounded bg-[#00d0ff] text-[#03070e] font-bold hover:bg-[#5ce0ff]"
+                                >
+                                  {`▶ ${isRu ? 'Видео' : 'Watch'}`}
+                                </button>
+                              )}
+                              {onEnterMusicWorld && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onEnterMusicWorld(w.id);
+                                    onClose();
+                                  }}
+                                  className="px-2.5 py-1 rounded border border-[#e5c158]/50 text-[#f5d98a] hover:bg-[#e5c158]/10"
+                                >
+                                  {isRu ? '3D-мир ↗' : '3D Room ↗'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </section>
 
               {/* Sector Filter Bar */}
@@ -889,33 +1103,69 @@ export const ChannelArchiveModal: React.FC<ChannelArchiveModalProps> = ({
                 </div>
 
                 {onOpenStandaloneVideo && (
-                  <div className="pt-2 space-y-2">
-                    <div className="font-mono text-[10px] tracking-[0.2em] text-[#00d0ff]">
-                      {isRu
-                        ? 'ВИДЕОМИРЫ @NEUROMICON (ПЛЕЕР)'
-                        : 'MUSICAL WORLDS VIDEO TRANSMISSIONS'}
+                  <div className="pt-2 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] tracking-[0.2em] text-[#00d0ff]">
+                        {isRu
+                          ? `@NEUROMICON ВИДЕОМИРЫ (${ALL_CHANNEL_TRACK_WORLDS.length})`
+                          : `@NEUROMICON VIDEO WORLDS (${ALL_CHANNEL_TRACK_WORLDS.length})`}
+                      </span>
+                      <select
+                        value={musicAlbumId}
+                        onChange={(e) => setMusicAlbumId(e.target.value)}
+                        aria-label="Filter channel collection"
+                        className="rounded border border-white/15 bg-[#03050b] px-2 py-1 font-mono text-[10px] text-white focus:border-[#00d0ff] focus:outline-none max-w-[220px]"
+                      >
+                        {CHANNEL_COLLECTIONS.map((col) => (
+                          <option key={col.id} value={col.id}>
+                            {`${col.symbol} ${isRu ? col.titleRu : col.title} (${col.trackCount})`}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {STANDALONE_MUSIC_WORLDS.map((w) => (
-                        <button
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[240px] overflow-y-auto pr-1">
+                      {musicAlbumTracks.map((w, idx) => (
+                        <div
                           key={w.id}
-                          type="button"
-                          onClick={() => onOpenStandaloneVideo(w.id)}
-                          className="p-2 rounded border border-white/12 bg-[#04070e] text-left hover:border-[#00d0ff] transition-colors flex items-center justify-between gap-2"
+                          className="p-2 rounded border border-white/12 bg-[#04070e] flex items-center justify-between gap-2 hover:border-[#00d0ff]/60"
                         >
-                          <span className="text-xs text-[#edf2f8] truncate">
+                          <button
+                            type="button"
+                            onClick={() => onOpenStandaloneVideo(w.id)}
+                            className="min-w-0 flex-1 text-left text-xs text-[#edf2f8] hover:text-[#00d0ff] truncate"
+                          >
                             <span
-                              className="mr-1.5"
+                              className="font-mono text-[10px] mr-1.5"
                               style={{ color: w.palette[0] }}
                             >
-                              {w.symbol}
+                              {String(idx + 1).padStart(2, '0')}
                             </span>
                             {isRu ? w.titleRu : w.title}
-                          </span>
-                          <span className="font-mono text-[9px] text-[#00d0ff] shrink-0">
-                            ▶
-                          </span>
-                        </button>
+                          </button>
+                          <div className="flex items-center gap-1 shrink-0 font-mono text-[9px]">
+                            <button
+                              type="button"
+                              onClick={() => onOpenStandaloneVideo(w.id)}
+                              className="px-1.5 py-0.5 rounded bg-[#00d0ff]/15 text-[#00d0ff]"
+                              title={t('nav.watch_in_game', loc)}
+                            >
+                              ▶
+                            </button>
+                            {onEnterMusicWorld && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onEnterMusicWorld(w.id);
+                                  onClose();
+                                }}
+                                className="px-1.5 py-0.5 rounded border border-[#e5c158]/40 text-[#f5d98a]"
+                                title="Enter 3D Track Room"
+                              >
+                                3D
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       ))}
                     </div>
                   </div>

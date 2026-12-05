@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { getBundledEssayText } from '../data/bundledEssays';
 import {
+  ALL_CHANNEL_TRACK_WORLDS,
   APPLE_MUSIC_ALBUM,
+  CHANNEL_COLLECTIONS,
   getStandaloneWorldEmbedUrl,
+  getTrackNeighborWorlds,
   getYoutubeEmbedUrl,
   getYoutubeWatchUrl,
   NEUROMICON_ALL_VIDEOS,
   NEUROMICON_LINKS,
   NEUROMICON_SECTORS,
-  STANDALONE_MUSIC_WORLDS,
   STANDALONE_WORLD_BY_ID,
   YOUTUBE_INTRO_ARCHIVE_ID,
   YOUTUBE_INTRO_HERO_ID,
@@ -29,6 +31,7 @@ interface QuestTheatreModalProps {
   onSelectStandaloneWorld?: (worldId: string) => void;
   onClose: () => void;
   onEnterRoom?: (roomId: string) => void;
+  onEnterCollectionHall?: (collectionId: string) => void;
   onEnterMusicWorld?: (worldId: string) => void;
 }
 
@@ -44,6 +47,7 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
   onSelectStandaloneWorld,
   onClose,
   onEnterRoom,
+  onEnterCollectionHall,
   onEnterMusicWorld,
 }) => {
   const [activeTab, setActiveTab] = useState<TheatreTab>('quest');
@@ -57,7 +61,7 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
   const isRu = loc === 'ru';
 
   const standaloneWorld = standaloneWorldId
-    ? STANDALONE_WORLD_BY_ID[standaloneWorldId] ?? STANDALONE_MUSIC_WORLDS[0]
+    ? STANDALONE_WORLD_BY_ID[standaloneWorldId] ?? ALL_CHANNEL_TRACK_WORLDS[0]
     : null;
 
   const node =
@@ -162,29 +166,16 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
         onClose();
       } else if (e.key === 'ArrowRight') {
         if (standaloneWorld && onSelectStandaloneWorld) {
-          const curIdx = STANDALONE_MUSIC_WORLDS.findIndex(
-            (w) => w.id === standaloneWorld.id
-          );
-          const nextW =
-            STANDALONE_MUSIC_WORLDS[
-              (curIdx + 1) % STANDALONE_MUSIC_WORLDS.length
-            ];
-          onSelectStandaloneWorld(nextW.id);
+          const { next } = getTrackNeighborWorlds(standaloneWorld.id);
+          onSelectStandaloneWorld(next.id);
         } else if (node) {
           const nextIdx = (node.index + 1) % NEUROMICON_ALL_VIDEOS.length;
           onSelectVideoIndex(nextIdx);
         }
       } else if (e.key === 'ArrowLeft') {
         if (standaloneWorld && onSelectStandaloneWorld) {
-          const curIdx = STANDALONE_MUSIC_WORLDS.findIndex(
-            (w) => w.id === standaloneWorld.id
-          );
-          const prevW =
-            STANDALONE_MUSIC_WORLDS[
-              (curIdx - 1 + STANDALONE_MUSIC_WORLDS.length) %
-                STANDALONE_MUSIC_WORLDS.length
-            ];
-          onSelectStandaloneWorld(prevW.id);
+          const { prev } = getTrackNeighborWorlds(standaloneWorld.id);
+          onSelectStandaloneWorld(prev.id);
         } else if (node) {
           const prevIdx =
             (node.index - 1 + NEUROMICON_ALL_VIDEOS.length) %
@@ -209,21 +200,16 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
   };
 
   // =========================================================================
-  // STANDALONE MUSICAL WORLD IN-GAME VIDEO STAGE
+  // STANDALONE MUSICAL WORLD IN-GAME VIDEO STAGE (ALL 14 ALBUMS / 221 TRACKS)
   // =========================================================================
   if (standaloneWorld) {
-    const curWIdx = STANDALONE_MUSIC_WORLDS.findIndex(
-      (w) => w.id === standaloneWorld.id
-    );
-    const prevW =
-      STANDALONE_MUSIC_WORLDS[
-        (curWIdx - 1 + STANDALONE_MUSIC_WORLDS.length) %
-          STANDALONE_MUSIC_WORLDS.length
-      ];
-    const nextW =
-      STANDALONE_MUSIC_WORLDS[
-        (curWIdx + 1) % STANDALONE_MUSIC_WORLDS.length
-      ];
+    const {
+      prev: prevW,
+      next: nextW,
+      collection,
+      siblings,
+      indexInCollection,
+    } = getTrackNeighborWorlds(standaloneWorld.id);
     const accentHex = standaloneWorld.palette[0];
     const embedUrl = getStandaloneWorldEmbedUrl(standaloneWorld, true);
 
@@ -275,18 +261,20 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
                     type="button"
                     onClick={() => onSelectStandaloneWorld(prevW.id)}
                     className="px-2.5 py-1.5 rounded border border-white/15 bg-white/[0.03] text-[#d2dce8] hover:border-[#00d0ff]"
+                    title={prevW.title}
                   >
-                    {`← ${prevW.symbol}`}
+                    {`← ${String(prevW.trackNumber ?? 1).padStart(2, '0')}`}
                   </button>
                   <span className="px-1 text-[#8fa1b8]">
-                    {`${curWIdx + 1} / ${STANDALONE_MUSIC_WORLDS.length}`}
+                    {`${indexInCollection + 1} / ${siblings.length}`}
                   </span>
                   <button
                     type="button"
                     onClick={() => onSelectStandaloneWorld(nextW.id)}
                     className="px-2.5 py-1.5 rounded border border-white/15 bg-white/[0.03] text-[#d2dce8] hover:border-[#00d0ff]"
+                    title={nextW.title}
                   >
-                    {`${nextW.symbol} →`}
+                    {`${String(nextW.trackNumber ?? 1).padStart(2, '0')} →`}
                   </button>
                 </>
               )}
@@ -300,8 +288,8 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
             </div>
           </div>
 
-          {/* Main Video Stage + World Details */}
-          <div className="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr]">
+          {/* Main Video Stage + Collection/Track Details */}
+          <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr]">
             <div className="bg-black border-b lg:border-b-0 lg:border-r border-white/10">
               {mediaMode === 'youtube' ? (
                 <div className="relative w-full aspect-video bg-black">
@@ -340,33 +328,31 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
               )}
             </div>
 
-            <div className="p-5 sm:p-6 flex flex-col justify-between gap-5">
-              <div className="space-y-3">
+            <div className="p-5 flex flex-col justify-between gap-4 max-h-[80vh] overflow-y-auto">
+              <div className="space-y-2.5">
                 <div
-                  className="font-mono text-[10px] font-bold tracking-[0.22em]"
+                  className="font-mono text-[10px] font-bold tracking-[0.2em]"
                   style={{ color: accentHex }}
                 >
-                  {isRu
-                    ? `МУЗЫКАЛЬНЫЙ МИР · @NEUROMICON`
-                    : `MUSICAL WORLD · @NEUROMICON`}
+                  {`${collection.symbol} ${
+                    isRu ? collection.titleRu : collection.title
+                  } · @NEUROMICON`}
                 </div>
                 <h2 className="font-display text-2xl font-semibold text-white">
-                  {`${standaloneWorld.symbol} ${
+                  {`${String(standaloneWorld.trackNumber ?? indexInCollection + 1).padStart(2, '0')} · ${
                     isRu ? standaloneWorld.titleRu : standaloneWorld.title
                   }`}
                 </h2>
                 <div className="font-mono text-xs text-[#9adfff]">
                   {isRu ? standaloneWorld.subtitleRu : standaloneWorld.subtitle}
                 </div>
-                <p className="text-sm text-[#ced8e8] leading-relaxed">
+                <p className="text-xs text-[#ced8e8] leading-relaxed">
                   {isRu
                     ? standaloneWorld.descriptionRu
                     : standaloneWorld.description}
                 </p>
-              </div>
 
-              <div className="space-y-3 pt-4 border-t border-white/10">
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                <div className="flex flex-wrap items-center gap-2 pt-2 font-mono text-[10px]">
                   {onEnterMusicWorld && (
                     <button
                       type="button"
@@ -374,9 +360,21 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
                         onClose();
                         onEnterMusicWorld(standaloneWorld.id);
                       }}
-                      className="px-4 py-2 rounded bg-[#e5c158] text-[#070a12] font-bold hover:bg-[#f2d681]"
+                      className="px-3.5 py-2 rounded bg-[#e5c158] text-[#070a12] font-bold hover:bg-[#f2d681]"
                     >
-                      {isRu ? 'Войти в 3D мир ↗' : 'Enter 3D World ↗'}
+                      {isRu ? 'Войти в 3D-комнату ↗' : 'Enter 3D Track Room ↗'}
+                    </button>
+                  )}
+                  {onEnterCollectionHall && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onEnterCollectionHall(collection.id);
+                      }}
+                      className="px-3 py-2 rounded border border-[#00d0ff]/45 text-[#9adfff] hover:bg-[#00d0ff]/10"
+                    >
+                      {isRu ? 'Зал альбома ↗' : 'Album Hall ↗'}
                     </button>
                   )}
                   <a
@@ -388,30 +386,63 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
                     YouTube ↗
                   </a>
                 </div>
+              </div>
 
-                {/* Quick Switcher across all 6 Standalone Musical Worlds */}
-                {onSelectStandaloneWorld && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1">
-                    {STANDALONE_MUSIC_WORLDS.map((w) => {
+              {/* 14-Collection Switcher & Sibling Tracks in Collection */}
+              {onSelectStandaloneWorld && (
+                <div className="space-y-2.5 pt-3 border-t border-white/10">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="theatre-collection-select"
+                      className="font-mono text-[10px] tracking-[0.14em] text-[#8fa1b8]"
+                    >
+                      {isRu ? 'АЛЬБОМ (14 / 221)' : 'ALBUM (14 / 221)'}
+                    </label>
+                    <select
+                      id="theatre-collection-select"
+                      value={collection.id}
+                      onChange={(e) => {
+                        const targetCol = CHANNEL_COLLECTIONS.find(
+                          (c) => c.id === e.target.value
+                        );
+                        if (targetCol) {
+                          onSelectStandaloneWorld(targetCol.featuredWorldId);
+                        }
+                      }}
+                      className="rounded border border-white/15 bg-[#03050b] px-2.5 py-1 font-mono text-[11px] text-white focus:border-[#00d0ff] focus:outline-none max-w-[240px]"
+                    >
+                      {CHANNEL_COLLECTIONS.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {`${c.symbol} ${isRu ? c.titleRu : c.title} (${c.trackCount})`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[210px] overflow-y-auto pr-1">
+                    {siblings.map((w, idx) => {
                       const active = w.id === standaloneWorld.id;
                       return (
                         <button
                           key={w.id}
                           type="button"
                           onClick={() => onSelectStandaloneWorld(w.id)}
-                          className={`px-2 py-1.5 rounded border font-mono text-[10px] text-left truncate transition-colors ${
+                          title={w.title}
+                          className={`px-2.5 py-1.5 rounded border font-mono text-[10px] text-left truncate transition-colors ${
                             active
                               ? 'bg-[#00d0ff] text-[#03060c] border-[#00d0ff] font-bold'
                               : 'bg-white/[0.03] text-[#b4c0d2] border-white/10 hover:border-white/30 hover:text-white'
                           }`}
                         >
-                          {`${w.symbol} ${isRu ? w.titleRu : w.title}`}
+                          {`${String(idx + 1).padStart(2, '0')} · ${
+                            isRu ? w.titleRu : w.title
+                          }`}
                         </button>
                       );
                     })}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

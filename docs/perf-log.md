@@ -74,4 +74,39 @@
 | **Catalog YouTube Uniqueness (`assertUniqueYoutubeVideoIds`)** | `27` IDs | **`33`** unique `@Neuromicon` IDs (`0` duplicates across Intro, 25 Rooms, 6 Standalone Worlds) | 0 duplicates | PASS |
 | **Runtime Error & Local Asset Integrity** | `0` errors | **`0`** console errors · **`0`** page errors · **`0`** failed `/assets/*` fetches | 0 errors | PASS |
 
+---
+
+## 6. Full `@Neuromicon` Channel Archive (`14` Albums · `221` 3D Track Rooms · `248` Unique YouTube IDs, `2026-12-05`)
+
+> Measured in headless Chromium (`1280×800` desktop & `390×844` mobile, SwiftShader WebGL2) via `gl.drawElements`/`gl.drawArrays`/`gl.drawElementsInstanced` instrumentation and `tests/room-validator.test.ts`. **Physical Meta Quest 2 hardware was not tested.**
+
+| Scene / Check | Before | After (Measured) | Budget (`AGENTS.md` / `TZ.md`) | Status |
+|---|---|---|---|---|
+| **Threshold Atrium (+ West Albums Portal)** | `40–70` draws · `6,952–26,422` tris | **`50`** draws / frame · **`25,594`** tris | ≤ 150 draws · ≤ 100,000 tris | PASS |
+| **`channel-vault` 3D Album Hall (Largest: `26` Tracks)** | N/A (new) | **`57`** draws / frame · **`12,090`** tris | ≤ 150 draws · ≤ 2 lights | PASS |
+| **`mani-la-wave` 3D Album Hall (`20` Tracks)** | N/A (new) | **`45`** draws / frame · **`10,410`** tris | ≤ 150 draws · ≤ 2 lights | PASS |
+| **`quantum-reunion` 3D Album Hall (`19` Tracks)** | N/A (new) | **`33–51`** draws / frame · **`8,178–8,982`** tris | ≤ 150 draws · ≤ 2 lights | PASS |
+| **`vanila-manila` Track Room (`LiDW3pSDz7o` in-game player)** | N/A (new) | **`51`** draws / frame · **`26,194`** tris · `youtube-nocookie.com/embed/LiDW3pSDz7o` | ≤ 150 draws · ≤ 2 lights | PASS |
+| **Mobile Touch (`390×844`, `biophilic-blooms` 3D Album Hall)** | `19–36` draws | **`23`** draws / frame · **`6,972`** tris · `390×844` canvas · `64px` header | Responsive · zero overlap | PASS |
+| **Catalog YouTube Uniqueness (`assertUniqueYoutubeVideoIds`)** | `33` IDs | **`248`** unique `@Neuromicon` IDs (`14` albums · `221` track rooms · `0` duplicates) | 0 duplicates | PASS |
+| **30-Transition GPU Leak & `1149`-Room Integrity Suite** | 0 leaks | **`30 / 30`** transitions (`0` delta) · **`1,149`** unique procedural rooms · `25/25` SHA-256 | 0 leaks · 0 errors | PASS |
+| **Archive Search & Browser Console** | N/A | Search `"Goblin"`/`"Manila"` verified · **`0`** console errors · **`0`** page errors | 0 errors | PASS |
+
+---
+
+## 7. In-World 3D Spatial Art-Player (`CSS3DRenderer` + Sculpted Monolith Stage, `2026-12-05`)
+
+> Measured in headless Chromium (`1280×800` desktop & `390×844` mobile, SwiftShader WebGL2) via `gl.drawElements`/`gl.drawArrays`/`gl.drawElementsInstanced` instrumentation and `tests/room-validator.test.ts`. **Physical Meta Quest 2 hardware was not tested.**
+
+| Scene / Check | Before | After (Measured) | Budget (`AGENTS.md` / `TZ.md`) | Status |
+|---|---|---|---|---|
+| **Threshold Intro Cinema (`LSjGmM1akv0` in 3D Atrium)** | 2D modal popup (`QuestTheatreModal`) | **`18`** draws / frame · **`8,034`** tris · **`0`** modals open (`357, 257, 565×299px` live `CSS3DObject`) | ≤ 150 draws · ≤ 100,000 tris | PASS |
+| **`vanila-manila` Track Room (Resting Art Cover)** | `51` draws (modal-based) | **`19–20`** draws / frame · **`6,430–7,030`** tris · click `▶ Play in 3D Stage` triggers `LiDW3pSDz7o` | ≤ 150 draws · ≤ 2 lights | PASS |
+| **`vanila-manila` Track Room (Active 3D Art-Player + `▶` Next)** | `51` draws | Active `LiDW3pSDz7o` (`358, 253, 563×304px`) -> 3D apron `▶` advances to `SBmc22BnK4o` (*Midnight strikes across the silence*) | ≤ 150 draws · 0 page errors | PASS |
+| **`mani-la-wave` 3D Album Hall (In-Place Cycling + `■` Toggle)** | `45` draws | **`18–64`** draws / frame · **`5,734–11,230`** tris · `LiDW3pSDz7o` -> `SBmc22BnK4o` in-place -> `■` restores Art Cover -> `⤢` opens notes modal | ≤ 150 draws · ≤ 2 lights | PASS |
+| **Modal Occlusion (`setOverlayOccluded`)** | N/A | `CSS3DRenderer` layer (`z-index: 1`) hides cleanly (`display: none`) when Archive/Notes modals or Pause open | Zero UI overlap | PASS |
+| **Mobile Touch (`390×844`, `vanila-manila`)** | `23` draws | **`17`** draws / frame · **`6,350`** tris · responsive portrait framing (`26, 329, 338×187px`, `scrollWidth: 390`) | Responsive · zero crop | PASS |
+| **Repository Validation & Leak Suite (`tests/room-validator.test.ts`)** | Passed | `syncPassed: true` · `248` unique YouTube IDs · `1,149` rooms · `25/25` SHA-256 · `30/30` transitions `0` leaks · `0` `pageerror`s | 0 leaks · 0 page errors | PASS |
+
+
 

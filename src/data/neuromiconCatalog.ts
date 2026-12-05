@@ -1,4 +1,8 @@
 import type { CorridorBranch } from '../room-sdk';
+import {
+  ChannelCollectionArchetype,
+  RAW_CHANNEL_COLLECTIONS,
+} from './neuromiconChannelTracks';
 
 export interface NeuromiconOfficialLinks {
   portal: string;
@@ -114,13 +118,7 @@ export function getYoutubeEmbedUrl(index: number, autoplay = false, overrideId?:
   return `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&color=white${auto}`;
 }
 
-export type StandaloneWorldArchetype =
-  | 'suspended_bridge'
-  | 'solar_forge'
-  | 'harmonic_obelisk'
-  | 'tidal_ribbon'
-  | 'lucid_prism'
-  | 'spiral_mandala';
+export type StandaloneWorldArchetype = ChannelCollectionArchetype;
 
 export interface StandaloneMusicWorldConfig {
   id: string;
@@ -140,6 +138,26 @@ export interface StandaloneMusicWorldConfig {
   baseHz: number;
   portalPos: [number, number];
   portalRotY: number;
+  collectionId?: string;
+  collectionTitle?: string;
+  collectionTitleRu?: string;
+  trackNumber?: number;
+  isFlagship?: boolean;
+}
+
+export interface ChannelCollectionMeta {
+  id: string;
+  playlistId: string;
+  symbol: string;
+  title: string;
+  titleRu: string;
+  subtitle: string;
+  subtitleRu: string;
+  nebulaId: string;
+  palette: [string, string, string];
+  archetype: StandaloneWorldArchetype;
+  trackCount: number;
+  featuredWorldId: string;
 }
 
 /**
@@ -275,8 +293,174 @@ export const STANDALONE_MUSIC_WORLDS: StandaloneMusicWorldConfig[] = [
   },
 ];
 
+const ARCHETYPES_CYCLE: StandaloneWorldArchetype[] = [
+  'suspended_bridge',
+  'solar_forge',
+  'harmonic_obelisk',
+  'tidal_ribbon',
+  'lucid_prism',
+  'spiral_mandala',
+  'cathedral_vault',
+  'orbital_astrolabe',
+  'crystalline_organ',
+  'monolith_cloister',
+  'helix_observatory',
+  'lotus_sanctum',
+];
+
+const LOCAL_TRACK_AUDIO_POOL = [
+  'assets/audio/01_Purpose.mp3',
+  'assets/audio/02_Identity.mp3',
+  'assets/audio/03_Legacy.mp3',
+  'assets/audio/04_Connection.mp3',
+  'assets/audio/05_Freedom.mp3',
+  'assets/audio/06_Suffering.mp3',
+  'assets/audio/07_Mortality.mp3',
+  'assets/audio/08_Love.mp3',
+  'assets/audio/09_Growth.mp3',
+  'assets/audio/10_Transcendence.mp3',
+  'assets/audio/11_Action.mp3',
+  'assets/audio/12_Solitude.mp3',
+  'assets/audio/13_Meaning.mp3',
+  'assets/audio/14_Authenticity.mp3',
+  'assets/audio/15_Responsibility.mp3',
+  'assets/audio/16_Trust.mp3',
+  'assets/audio/17_Creativity.mp3',
+  'assets/audio/18_Play.mp3',
+  'assets/audio/19_Algorithm.mp3',
+  'assets/audio/20_Signal_vs_Noise.mp3',
+  'assets/audio/21_UPGRADE.mp3',
+  'assets/audio/22_Merge.mp3',
+  'assets/audio/23_Witness.mp3',
+  'assets/audio/24_Unity.mp3',
+];
+
+function makeTrackSlugId(youtubeId: string): string {
+  return `yt-${youtubeId}`;
+}
+
+const FLAGSHIP_BY_YT = new Map(
+  STANDALONE_MUSIC_WORLDS.map((w) => [w.youtubeId, w])
+);
+
+const synthesizedTrackWorlds: StandaloneMusicWorldConfig[] = [];
+const synthesizedCollections: ChannelCollectionMeta[] = [];
+
+RAW_CHANNEL_COLLECTIONS.forEach((col, cIdx) => {
+  const colTrackIds: string[] = [];
+  const baseColNebNum = parseInt(col.nebulaId.replace('NEB_', ''), 10) || (cIdx % 25) + 1;
+
+  col.tracks.forEach(([youtubeId, title], tIdx) => {
+    const flagship = FLAGSHIP_BY_YT.get(youtubeId);
+    if (flagship) {
+      flagship.collectionId = col.id;
+      flagship.collectionTitle = col.title;
+      flagship.collectionTitleRu = col.titleRu;
+      flagship.trackNumber = tIdx + 1;
+      flagship.isFlagship = true;
+      synthesizedTrackWorlds.push(flagship);
+      colTrackIds.push(flagship.id);
+      return;
+    }
+
+    const nebNum = ((baseColNebNum - 1 + tIdx) % 25) + 1;
+    const nebulaId = `NEB_${String(nebNum).padStart(4, '0')}`;
+    const archetypeIdx =
+      (ARCHETYPES_CYCLE.indexOf(col.archetype) + tIdx) % ARCHETYPES_CYCLE.length;
+    const archetype = ARCHETYPES_CYCLE[archetypeIdx];
+    const audioFallbackUrl =
+      LOCAL_TRACK_AUDIO_POOL[(cIdx * 5 + tIdx) % LOCAL_TRACK_AUDIO_POOL.length];
+    const id = makeTrackSlugId(youtubeId);
+    const angle = ((tIdx % 12) / 12) * Math.PI * 2;
+
+    synthesizedTrackWorlds.push({
+      id,
+      symbol: col.symbol,
+      title,
+      titleRu: title,
+      subtitle: `${col.title} · Track ${tIdx + 1}`,
+      subtitleRu: `${col.titleRu} · Трек ${tIdx + 1}`,
+      description: `${title} from the @Neuromicon collection "${col.title}".`,
+      descriptionRu: `Композиция «${title}» из альбома «${col.titleRu}» канала @Neuromicon.`,
+      youtubeId,
+      youtubeWatchUrl: `https://www.youtube.com/watch?v=${youtubeId}`,
+      nebulaId,
+      palette: col.palette,
+      archetype,
+      audioFallbackUrl,
+      baseHz: 104 + ((cIdx * 7 + tIdx * 3) % 52),
+      portalPos: [Math.sin(angle) * 11.4, Math.cos(angle) * 11.4],
+      portalRotY: -angle,
+      collectionId: col.id,
+      collectionTitle: col.title,
+      collectionTitleRu: col.titleRu,
+      trackNumber: tIdx + 1,
+      isFlagship: false,
+    });
+    colTrackIds.push(id);
+  });
+
+  synthesizedCollections.push({
+    id: col.id,
+    playlistId: col.playlistId,
+    symbol: col.symbol,
+    title: col.title,
+    titleRu: col.titleRu,
+    subtitle: col.subtitle,
+    subtitleRu: col.subtitleRu,
+    nebulaId: col.nebulaId,
+    palette: col.palette,
+    archetype: col.archetype,
+    trackCount: col.tracks.length,
+    featuredWorldId: colTrackIds[0] ?? 'space-between',
+  });
+});
+
+export const CHANNEL_COLLECTIONS: ChannelCollectionMeta[] = synthesizedCollections;
+
+export const CHANNEL_COLLECTION_BY_ID: Record<string, ChannelCollectionMeta> =
+  Object.fromEntries(CHANNEL_COLLECTIONS.map((c) => [c.id, c]));
+
+export const ALL_CHANNEL_TRACK_WORLDS: StandaloneMusicWorldConfig[] =
+  synthesizedTrackWorlds;
+
 export const STANDALONE_WORLD_BY_ID: Record<string, StandaloneMusicWorldConfig> =
-  Object.fromEntries(STANDALONE_MUSIC_WORLDS.map((w) => [w.id, w]));
+  Object.fromEntries(ALL_CHANNEL_TRACK_WORLDS.map((w) => [w.id, w]));
+
+const TRACKS_BY_COLLECTION_ID: Record<string, StandaloneMusicWorldConfig[]> = {};
+for (const w of ALL_CHANNEL_TRACK_WORLDS) {
+  const cid = w.collectionId ?? 'quantum-reunion';
+  if (!TRACKS_BY_COLLECTION_ID[cid]) TRACKS_BY_COLLECTION_ID[cid] = [];
+  TRACKS_BY_COLLECTION_ID[cid].push(w);
+}
+
+export function getCollectionTracks(
+  collectionId: string
+): StandaloneMusicWorldConfig[] {
+  return TRACKS_BY_COLLECTION_ID[collectionId] ?? [];
+}
+
+export function getTrackNeighborWorlds(worldId: string): {
+  prev: StandaloneMusicWorldConfig;
+  next: StandaloneMusicWorldConfig;
+  collection: ChannelCollectionMeta;
+  siblings: StandaloneMusicWorldConfig[];
+  indexInCollection: number;
+} {
+  const current =
+    STANDALONE_WORLD_BY_ID[worldId] ?? ALL_CHANNEL_TRACK_WORLDS[0];
+  const cid = current.collectionId ?? CHANNEL_COLLECTIONS[0].id;
+  const siblings = getCollectionTracks(cid);
+  const pool = siblings.length > 0 ? siblings : ALL_CHANNEL_TRACK_WORLDS;
+  const idx = Math.max(
+    0,
+    pool.findIndex((w) => w.id === current.id)
+  );
+  const prev = pool[(idx - 1 + pool.length) % pool.length];
+  const next = pool[(idx + 1) % pool.length];
+  const collection = CHANNEL_COLLECTION_BY_ID[cid] ?? CHANNEL_COLLECTIONS[0];
+  return { prev, next, collection, siblings: pool, indexInCollection: idx };
+}
 
 export function getStandaloneWorldEmbedUrl(
   world: StandaloneMusicWorldConfig,
@@ -296,7 +480,7 @@ export function assertUniqueYoutubeVideoIds(): {
   const allIds = [
     YOUTUBE_INTRO_ARCHIVE_ID,
     ...Object.values(YOUTUBE_VIDEOS),
-    ...STANDALONE_MUSIC_WORLDS.map((w) => w.youtubeId),
+    ...ALL_CHANNEL_TRACK_WORLDS.map((w) => w.youtubeId),
   ];
   for (const id of allIds) {
     if (seen.has(id)) {
