@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { SpatialInteractiveTarget } from '../corridor/corridorBuilder';
 import {
   NEUROMICON_NODE_BY_ROOM_ID,
+  STANDALONE_WORLD_BY_ID,
   THRESHOLD_SPATIAL_ZONES,
   ThresholdSpatialZone,
 } from '../data/neuromiconCatalog';
@@ -75,6 +76,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
   const [theatreVideoIndex, setTheatreVideoIndex] = useState<number | null>(
     null
   );
+  const [theatreWorldId, setTheatreWorldId] = useState<string | null>(null);
   const [theatreMediaMode, setTheatreMediaMode] =
     useState<TheatreMediaMode>('artwork-audio');
   const [xrActive, setXrActive] = useState<boolean>(() =>
@@ -95,6 +97,8 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
   observatoryTabRef.current = observatoryTab;
   const theatreVideoIndexRef = useRef<number | null>(null);
   theatreVideoIndexRef.current = theatreVideoIndex;
+  const theatreWorldIdRef = useRef<string | null>(null);
+  theatreWorldIdRef.current = theatreWorldId;
   const hoveredRef = useRef<SpatialInteractiveTarget | null>(null);
   const executeSpatialActionRef = useRef<
     (target: SpatialInteractiveTarget) => void
@@ -195,7 +199,11 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
 
       if (e.code === 'Escape') {
         e.preventDefault();
-        if (theatreVideoIndexRef.current !== null) {
+        if (
+          theatreWorldIdRef.current !== null ||
+          theatreVideoIndexRef.current !== null
+        ) {
+          setTheatreWorldId(null);
           setTheatreVideoIndex(null);
           engineRef.current?.clearFocusCameraTarget();
         } else if (observatoryTabRef.current !== 'none') {
@@ -358,6 +366,20 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       return;
     }
 
+    if (target.kind === 'standalone-world-portal' && target.musicWorldId) {
+      spatialAudioSystem.triggerChime(587.33);
+      eng?.transitionToDestination(`MUSIC_WORLD:${target.musicWorldId}`);
+      return;
+    }
+
+    if (target.kind === 'standalone-video' && target.musicWorldId) {
+      spatialAudioSystem.triggerChime(523.25);
+      setTheatreVideoIndex(null);
+      setTheatreMediaMode('youtube');
+      setTheatreWorldId(target.musicWorldId);
+      return;
+    }
+
     if (target.kind === 'corridor-return') {
       spatialAudioSystem.triggerChime(392);
       eng?.transitionToDestination('THRESHOLD');
@@ -429,6 +451,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
 
     if (target.kind === 'website-intro-cinema') {
       spatialAudioSystem.triggerChime(523.25);
+      setTheatreWorldId(null);
       setTheatreMediaMode('youtube');
       setTheatreVideoIndex(0);
       return;
@@ -454,6 +477,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       hubPlayerState.recordArtworkViewed(artRoomId);
       eng?.focusOnTargetId(target.id);
       const nodeEntry = NEUROMICON_NODE_BY_ROOM_ID[artRoomId];
+      setTheatreWorldId(null);
       setTheatreMediaMode('artwork-audio');
       setTheatreVideoIndex(nodeEntry ? nodeEntry.index : 1);
       if (st.location === 'room' && st.currentRoomId) {
@@ -546,7 +570,8 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
           engine.transitionToDestination('CORRIDOR');
         } else if (
           curState.location === 'corridor' ||
-          curState.location === 'gallery'
+          curState.location === 'gallery' ||
+          curState.location === 'music-world'
         ) {
           engine.transitionToDestination('THRESHOLD');
         }
@@ -600,11 +625,20 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
       ? NEUROMICON_NODE_BY_ROOM_ID[hubState.currentRoomId]
       : undefined;
 
+  const currentMusicWorld =
+    hubState.location === 'music-world' && hubState.currentMusicWorldId
+      ? STANDALONE_WORLD_BY_ID[hubState.currentMusicWorldId] ?? null
+      : null;
+
   const channelLocationLabel =
     hubState.location === 'threshold'
       ? t('nav.nexus', loc)
       : hubState.location === 'gallery'
       ? t('nav.gallery', loc)
+      : currentMusicWorld
+      ? `${currentMusicWorld.symbol} ${
+          isRu ? currentMusicWorld.titleRu : currentMusicWorld.title
+        }`
       : hubState.location === 'corridor'
       ? `${isRu ? 'Сектор' : 'Sector'} ${
           hubState.segmentIndex === 1
@@ -620,6 +654,8 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
   const activeChannel =
     hubState.location === 'room' && hubState.currentRoomId
       ? hubState.currentRoomId
+      : currentMusicWorld
+      ? `WORLD_${currentMusicWorld.id.toUpperCase()}`
       : hubState.location === 'corridor'
       ? `CORRIDOR_${hubState.branch.toUpperCase()}`
       : hubState.location === 'gallery'
@@ -674,6 +710,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
     !isPaused &&
     observatoryTab === 'none' &&
     theatreVideoIndex === null &&
+    theatreWorldId === null &&
     !xrActive;
 
   return (
@@ -768,6 +805,7 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
                 <span className="h-3 w-px bg-white/15" />
                 <button
                   onClick={() => {
+                    setTheatreWorldId(null);
                     setTheatreMediaMode('artwork-audio');
                     setTheatreVideoIndex(currentRoomNode.index);
                   }}
@@ -776,6 +814,26 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
                   {`◈ ${currentRoomNode.num} ${
                     isRu ? 'Картина и квест' : 'Art & Quest'
                   }`}
+                </button>
+              </>
+            ) : currentMusicWorld ? (
+              <>
+                <button
+                  onClick={() => handleGoToZone('nexus')}
+                  className="px-2.5 py-1 rounded text-[#d2dce8] hover:text-[#00d0ff]"
+                >
+                  {`← ${t('nav.nexus', loc)}`}
+                </button>
+                <span className="h-3 w-px bg-white/15" />
+                <button
+                  onClick={() => {
+                    setTheatreVideoIndex(null);
+                    setTheatreMediaMode('youtube');
+                    setTheatreWorldId(currentMusicWorld.id);
+                  }}
+                  className="px-3 py-1 rounded bg-[#00d0ff] text-[#03070e] font-bold"
+                >
+                  {`▶ ${t('nav.watch_in_game', loc)}`}
                 </button>
               </>
             ) : (
@@ -943,12 +1001,31 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
 
           <button
             onClick={() => {
-              setTheatreMediaMode(currentRoomNode ? 'artwork-audio' : 'youtube');
-              setTheatreVideoIndex(primaryFilmIndex);
+              if (currentMusicWorld) {
+                setTheatreVideoIndex(null);
+                setTheatreMediaMode('youtube');
+                setTheatreWorldId(currentMusicWorld.id);
+              } else {
+                setTheatreWorldId(null);
+                setTheatreMediaMode(currentRoomNode ? 'artwork-audio' : 'youtube');
+                setTheatreVideoIndex(primaryFilmIndex);
+              }
             }}
+            aria-label={
+              currentMusicWorld
+                ? `${t('nav.watch_in_game', loc)}: ${isRu ? currentMusicWorld.titleRu : currentMusicWorld.title}`
+                : currentRoomNode
+                ? `${t('nav.watch_in_game', loc)}: ${currentRoomNode.num}`
+                : `${t('nav.watch_in_game', loc)}: 00`
+            }
+            title={t('nav.watch_in_game', loc)}
             className="hidden sm:inline-block px-3 py-1.5 rounded bg-[#00d0ff] text-[#03070e] font-bold hover:bg-[#5ce0ff] transition-colors"
           >
-            {currentRoomNode ? `◈ ${currentRoomNode.num}` : '▶ 00'}
+            {currentMusicWorld
+              ? `▶ ${currentMusicWorld.symbol}`
+              : currentRoomNode
+              ? `◈ ${currentRoomNode.num}`
+              : '▶ 00'}
           </button>
         </nav>
 
@@ -1164,8 +1241,15 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
         activeChannel={activeChannel}
         onOpenTheatre={(idx, mode = 'artwork-audio') => {
           setObservatoryTab('none');
+          setTheatreWorldId(null);
           setTheatreMediaMode(mode);
           setTheatreVideoIndex(idx);
+        }}
+        onOpenStandaloneVideo={(worldId) => {
+          setObservatoryTab('none');
+          setTheatreVideoIndex(null);
+          setTheatreMediaMode('youtube');
+          setTheatreWorldId(worldId);
         }}
         onEnterRoom={(roomId) => {
           spatialAudioSystem.start();
@@ -1194,6 +1278,14 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
             hubPlayerState.enterGallery();
           }
         }}
+        onEnterMusicWorld={(worldId) => {
+          spatialAudioSystem.start();
+          if (engineRef.current) {
+            engineRef.current.transitionToDestination(`MUSIC_WORLD:${worldId}`);
+          } else {
+            hubPlayerState.enterMusicWorld(worldId);
+          }
+        }}
         onSyncPausePanel={() => {
           if (engineRef.current?.isPaused()) {
             engineRef.current.mountWorldLockedPausePanel();
@@ -1204,15 +1296,25 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
         }}
       />
 
-      {/* Focus Mode: Artwork + Audio + Unabridged Essay + Optional YouTube Film */}
+      {/* Focus Mode: Artwork + Audio + Unabridged Essay + In-Game YouTube Player */}
       <QuestTheatreModal
         videoIndex={theatreVideoIndex}
+        standaloneWorldId={theatreWorldId}
         initialMediaMode={theatreMediaMode}
         hubState={hubState}
         engineIsPaused={isPaused}
-        onSelectVideoIndex={(idx) => setTheatreVideoIndex(idx)}
+        onSelectVideoIndex={(idx) => {
+          setTheatreWorldId(null);
+          setTheatreVideoIndex(idx);
+        }}
+        onSelectStandaloneWorld={(worldId) => {
+          setTheatreVideoIndex(null);
+          setTheatreMediaMode('youtube');
+          setTheatreWorldId(worldId);
+        }}
         onClose={() => {
           setTheatreVideoIndex(null);
+          setTheatreWorldId(null);
           engineRef.current?.clearFocusCameraTarget();
         }}
         onEnterRoom={(roomId) => {
@@ -1223,6 +1325,14 @@ export const LabyrinthViewport: React.FC<LabyrinthViewportProps> = ({
             });
           } else {
             hubPlayerState.enterRoom(roomId);
+          }
+        }}
+        onEnterMusicWorld={(worldId) => {
+          spatialAudioSystem.start();
+          if (engineRef.current) {
+            engineRef.current.transitionToDestination(`MUSIC_WORLD:${worldId}`);
+          } else {
+            hubPlayerState.enterMusicWorld(worldId);
           }
         }}
       />

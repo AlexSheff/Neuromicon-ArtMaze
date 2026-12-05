@@ -8,6 +8,7 @@ import {
   NEUROMICON_LINK_GROUPS,
   NEUROMICON_NODES,
   NEUROMICON_SECTORS,
+  STANDALONE_MUSIC_WORLDS,
 } from '../data/neuromiconCatalog';
 import { HubRenderTelemetry } from '../engine/hubEngine';
 import { Locale, t } from '../i18n/strings';
@@ -32,9 +33,11 @@ interface ChannelArchiveModalProps {
   telemetry: HubRenderTelemetry;
   activeChannel: string;
   onOpenTheatre: (videoIndex: number, mode?: TheatreMediaMode) => void;
+  onOpenStandaloneVideo?: (worldId: string) => void;
   onEnterRoom: (roomId: string) => void;
   onEnterSector: (segment: 1 | 2 | 3) => void;
   onEnterGallery?: () => void;
+  onEnterMusicWorld?: (worldId: string) => void;
   onSyncPausePanel: () => void;
   onReplayAwakening: () => void;
 }
@@ -47,9 +50,11 @@ export const ChannelArchiveModal: React.FC<ChannelArchiveModalProps> = ({
   telemetry,
   activeChannel,
   onOpenTheatre,
+  onOpenStandaloneVideo,
   onEnterRoom,
   onEnterSector,
   onEnterGallery,
+  onEnterMusicWorld,
   onSyncPausePanel,
   onReplayAwakening,
 }) => {
@@ -395,6 +400,77 @@ export const ChannelArchiveModal: React.FC<ChannelArchiveModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* 6 Standalone Musical Worlds Shelf */}
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-mono text-[10px] tracking-[0.2em] text-[#00d0ff]">
+                      {isRu
+                        ? 'САМОСТОЯТЕЛЬНЫЕ МУЗЫКАЛЬНЫЕ МИРЫ · @NEUROMICON'
+                        : 'STANDALONE MUSICAL WORLDS · @NEUROMICON'}
+                    </div>
+                    <p className="text-xs text-[#9fb1c8] mt-0.5">
+                      {isRu
+                        ? 'Каждая композиция — отдельное 3D пространство и встроенный видеоплеер без повторов.'
+                        : 'Each track hosts an architectural 3D world and unique in-game video.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {STANDALONE_MUSIC_WORLDS.map((w) => {
+                    const visited = hubState.visitedMusicWorlds?.includes(w.id);
+                    return (
+                      <div
+                        key={w.id}
+                        className="p-3.5 rounded border border-white/12 bg-[#04070e] flex flex-col justify-between gap-3 hover:border-[#00d0ff]/55 transition-colors"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between font-mono text-[10px]">
+                            <span style={{ color: w.palette[0] }}>
+                              {`${w.symbol} ${w.archetype.replace(/_/g, ' ').toUpperCase()}`}
+                            </span>
+                            {visited && (
+                              <span className="text-[#27e08a]">✓</span>
+                            )}
+                          </div>
+                          <div className="font-display text-base font-semibold text-white">
+                            {isRu ? w.titleRu : w.title}
+                          </div>
+                          <div className="text-xs text-[#9fb1c8]">
+                            {isRu ? w.subtitleRu : w.subtitle}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono text-[10px]">
+                          {onOpenStandaloneVideo && (
+                            <button
+                              type="button"
+                              aria-label={`${isRu ? 'Смотреть видео' : 'Watch video'}: ${isRu ? w.titleRu : w.title}`}
+                              onClick={() => onOpenStandaloneVideo(w.id)}
+                              className="px-2.5 py-1.5 rounded bg-[#00d0ff] text-[#03070e] font-bold hover:bg-[#5ce0ff]"
+                            >
+                              {`▶ ${isRu ? 'Видео' : 'Watch'}`}
+                            </button>
+                          )}
+                          {onEnterMusicWorld && (
+                            <button
+                              type="button"
+                              aria-label={`${isRu ? 'Войти в 3D-мир' : 'Enter 3D World'}: ${isRu ? w.titleRu : w.title}`}
+                              onClick={() => {
+                                onEnterMusicWorld(w.id);
+                                onClose();
+                              }}
+                              className="px-2.5 py-1.5 rounded border border-[#e5c158]/50 text-[#f5d98a] hover:bg-[#e5c158]/10"
+                            >
+                              {isRu ? 'Войти в 3D ↗' : 'Enter 3D ↗'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
 
               {/* Sector Filter Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-y border-white/10 py-3">
@@ -811,6 +887,39 @@ export const ChannelArchiveModal: React.FC<ChannelArchiveModalProps> = ({
                     );
                   })}
                 </div>
+
+                {onOpenStandaloneVideo && (
+                  <div className="pt-2 space-y-2">
+                    <div className="font-mono text-[10px] tracking-[0.2em] text-[#00d0ff]">
+                      {isRu
+                        ? 'ВИДЕОМИРЫ @NEUROMICON (ПЛЕЕР)'
+                        : 'MUSICAL WORLDS VIDEO TRANSMISSIONS'}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {STANDALONE_MUSIC_WORLDS.map((w) => (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => onOpenStandaloneVideo(w.id)}
+                          className="p-2 rounded border border-white/12 bg-[#04070e] text-left hover:border-[#00d0ff] transition-colors flex items-center justify-between gap-2"
+                        >
+                          <span className="text-xs text-[#edf2f8] truncate">
+                            <span
+                              className="mr-1.5"
+                              style={{ color: w.palette[0] }}
+                            >
+                              {w.symbol}
+                            </span>
+                            {isRu ? w.titleRu : w.title}
+                          </span>
+                          <span className="font-mono text-[9px] text-[#00d0ff] shrink-0">
+                            ▶
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-4">

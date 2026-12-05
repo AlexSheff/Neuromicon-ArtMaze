@@ -18,6 +18,8 @@ import { nebulaSkySystem } from '../systems/sky/nebulaSkySystem';
 import { HubPlayerState, hubPlayerState } from '../state/playerState';
 import { buildHubRotunda } from '../world/hubRotundaBuilder';
 import { getRoomV1Manifest, roomStreamer } from '../world/roomStreamer';
+import { buildStandaloneMusicWorld } from '../world/standaloneWorldsBuilder';
+import { STANDALONE_WORLD_BY_ID } from '../data/neuromiconCatalog';
 import { ComfortSystem } from './comfort/comfortSystem';
 import { InputState } from './input/inputController';
 import { XRControllerInput } from './xr/webxrManager';
@@ -778,6 +780,21 @@ export class HubEngine {
       return;
     }
 
+    if (targetId.startsWith('MUSIC_WORLD:')) {
+      const worldId = targetId.slice('MUSIC_WORLD:'.length).trim();
+      if (STANDALONE_WORLD_BY_ID[worldId]) {
+        this.transitionInProgress = true;
+        this.comfort.triggerFadeTransition(() => {
+          try {
+            hubPlayerState.enterMusicWorld(worldId);
+          } finally {
+            this.transitionInProgress = false;
+          }
+        });
+        return;
+      }
+    }
+
     if (opts?.status === 'planned' || !getRoomV1Manifest(targetId)) {
       this.transitionInProgress = true;
       this.comfort.triggerFadeTransition(() => {
@@ -1066,6 +1083,30 @@ export class HubEngine {
       return;
     }
 
+    if (state.location === 'music-world') {
+      const worldId = state.currentMusicWorldId || 'space-between';
+      const worldMeta = STANDALONE_WORLD_BY_ID[worldId];
+      const worldHandle = buildStandaloneMusicWorld({
+        worldId,
+        root: this.worldRoot,
+        scene: this.scene,
+        state,
+        registerTarget,
+        walkableMeshes: this.walkableMeshes,
+      });
+      this.activeGalleryUpdate = worldHandle.update;
+      this.pose = { x: 0, y: 0, z: 5.2, yaw: 0, pitch: 0 };
+      if (worldMeta) {
+        spatialAudioSystem.playRoomSoundtrack(
+          worldMeta.audioFallbackUrl,
+          worldMeta.baseHz,
+          `${worldMeta.symbol} ${worldMeta.title}`
+        );
+        hubPlayerState.recordTrackHeard(`WORLD_${worldMeta.id}`);
+      }
+      return;
+    }
+
     if (state.location === 'corridor') {
       CorridorBuilder.buildCorridorSegment(
         this.worldRoot,
@@ -1166,7 +1207,7 @@ export class HubEngine {
 
     // Rebuild world chunk only on topology change (room/corridor/threshold transition)
     // so quest completions, discoveries, and mirror choices never teleport the player!
-    const topologyKey = `${state.location}|${state.branch}|${state.segmentIndex}|${state.currentRoomId || 'NONE'}|${state.comfort.qualityTier}`;
+    const topologyKey = `${state.location}|${state.branch}|${state.segmentIndex}|${state.currentRoomId || 'NONE'}|${state.currentMusicWorldId || 'NONE'}|${state.comfort.qualityTier}`;
 
     if (topologyKey !== this.builtTopologyKey) {
       this.builtTopologyKey = topologyKey;
@@ -1397,7 +1438,8 @@ export class HubEngine {
             kind !== 'segment-portal' &&
             kind !== 'corridor-return' &&
             kind !== 'threshold-branch' &&
-            kind !== 'gallery-portal'
+            kind !== 'gallery-portal' &&
+            kind !== 'standalone-world-portal'
           ) {
             continue;
           }
@@ -1521,7 +1563,7 @@ export class HubEngine {
     nz: number,
     state: HubPlayerState
   ): void {
-    if (state.location === 'gallery') {
+    if (state.location === 'gallery' || state.location === 'music-world') {
       const r = Math.hypot(nx, nz);
       const maxR = 13.8;
       if (r > maxR && r > 0.001) {
@@ -1535,13 +1577,13 @@ export class HubEngine {
     }
     const maxW =
       state.location === 'threshold'
-        ? 15.5
+        ? 16.2
         : state.location === 'corridor'
         ? 16.5
         : 9.2;
     const maxD =
       state.location === 'threshold'
-        ? 16.0
+        ? 16.4
         : state.location === 'corridor'
         ? 20.5
         : 11.8;

@@ -6,6 +6,7 @@ import { CorridorBranch } from '../room-sdk';
 import { spatialAudioSystem } from '../systems/audio/spatialAudioSystem';
 import { nebulaSkySystem } from '../systems/sky/nebulaSkySystem';
 import { HubPlayerState } from '../state/playerState';
+import { STANDALONE_MUSIC_WORLDS } from '../data/neuromiconCatalog';
 import {
   buildRoundPortalNode,
   clearPortalCoronaTextureCache,
@@ -73,7 +74,9 @@ export interface SpatialInteractiveTarget {
     | 'website-intro-cinema'
     | 'website-music-sanctuary'
     | 'website-philosophy-pillar'
-    | 'website-network-beacon';
+    | 'website-network-beacon'
+    | 'standalone-world-portal'
+    | 'standalone-video';
   title: string;
   titleRu: string;
   subtitle: string;
@@ -81,6 +84,7 @@ export interface SpatialInteractiveTarget {
   branch?: CorridorBranch;
   segment?: 1 | 2 | 3;
   roomId?: string;
+  musicWorldId?: string;
   doorId?: 'A' | 'B' | 'C' | 'RH';
   objectId?: string;
   mirrorChoice?: 'accept' | 'reject' | 'back';
@@ -2460,7 +2464,7 @@ export class CorridorBuilder {
     const galleryPortal = buildRoundPortalNode({
       x: 0,
       y: 2.2,
-      z: 12.6,
+      z: 14.2,
       rotY: Math.PI,
       targetId: 'THRESHOLD_GALLERY_PORTAL',
       node: {
@@ -2468,7 +2472,7 @@ export class CorridorBuilder {
         symbol: '❖',
         title: '3D ART GALLERY',
         titleRu: '3D ГАЛЕРЕЯ',
-        dimension: '25 UNCROPED WORKS',
+        dimension: 'NEUROMICON 25',
         dimensionRu: '25 КАРТИН',
         branch: 'ascend',
         segment: 1,
@@ -2485,13 +2489,58 @@ export class CorridorBuilder {
       kind: 'gallery-portal',
       title: '❖ 3D Exhibition Gallery',
       titleRu: '❖ 3D Выставочная галерея',
-      subtitle: 'Walk All 25 Uncropped Artworks',
-      subtitleRu: 'Все 25 картин в 3D пространстве',
+      subtitle: 'Neuromicon 25 · Uncropped Works',
+      subtitleRu: 'Neuromicon 25 · Все картины',
+    });
+
+    // 7. Southern Amphitheater Arc: 6 Standalone Musical Worlds (unique YouTube tracks)
+    STANDALONE_MUSIC_WORLDS.forEach((world, wIdx) => {
+      const targetId = `THRESHOLD_MUSIC_WORLD_${world.id}`;
+      const [px, pz] = world.portalPos;
+      const worldPortal = buildRoundPortalNode({
+        x: px,
+        y: 2.2,
+        z: pz,
+        rotY: world.portalRotY,
+        targetId,
+        node: {
+          id: `WORLD_${world.id.toUpperCase()}`,
+          symbol: world.symbol,
+          title: world.title.toUpperCase(),
+          titleRu: world.titleRu.toUpperCase(),
+          dimension: 'MUSICAL WORLD',
+          dimensionRu: 'МУЗЫКАЛЬНЫЙ МИР',
+          branch: 'ascend',
+          segment: 1,
+          status: 'ready',
+        } as unknown as WorldGraphNode,
+        visited: Boolean(state.visitedMusicWorlds?.includes(world.id)),
+        accentHex: world.palette[0],
+        plasmaHex: world.palette[1],
+        phaseSeed: 3.1 + wIdx * 1.17,
+      });
+      atriumGroup.add(worldPortal);
+      registerTarget(worldPortal, {
+        id: targetId,
+        kind: 'standalone-world-portal',
+        musicWorldId: world.id,
+        title: `${world.symbol} ${world.title}`,
+        titleRu: `${world.symbol} ${world.titleRu}`,
+        subtitle: world.subtitle,
+        subtitleRu: world.subtitleRu,
+      });
     });
 
     buildPortalFloorTetherHalos(
       atriumGroup,
-      [...cosmicDoorsSpec.map((s) => ({ x: s.x, z: s.z })), { x: 0, z: 12.6 }],
+      [
+        ...cosmicDoorsSpec.map((s) => ({ x: s.x, z: s.z })),
+        { x: 0, z: 14.2 },
+        ...STANDALONE_MUSIC_WORLDS.map((w) => ({
+          x: w.portalPos[0],
+          z: w.portalPos[1],
+        })),
+      ],
       primaryHex,
       0.24
     );

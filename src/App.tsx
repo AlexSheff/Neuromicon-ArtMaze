@@ -9,6 +9,7 @@ import {
   NEUROMICON_IDENTITY,
   NEUROMICON_LINKS,
   NEUROMICON_SECTORS,
+  STANDALONE_MUSIC_WORLDS,
 } from './data/neuromiconCatalog';
 import { webxrManager } from './engine/xr/webxrManager';
 import { Locale, t } from './i18n/strings';
@@ -49,6 +50,12 @@ export default function App() {
     useState<ActiveObservatoryTab>('none');
   const [entryTheatreIndex, setEntryTheatreIndex] = useState<number | null>(
     null
+  );
+  const [entryWorldVideoId, setEntryWorldVideoId] = useState<string | null>(
+    null
+  );
+  const [entryAsideTab, setEntryAsideTab] = useState<'worlds' | 'sectors'>(
+    'worlds'
   );
   const [vrSupported, setVrSupported] = useState<boolean>(false);
   const [activeSection, setActiveSection] =
@@ -136,6 +143,15 @@ export default function App() {
     } else {
       hubPlayerState.setCorridorSegment(sector.branch, sector.segment);
     }
+    setInitialObservatoryTab('none');
+    setHasEnteredWorld(true);
+    setActiveSection('labyrinth');
+  };
+
+  const handleEnterMusicWorldFromLanding = (worldId: string) => {
+    spatialAudioSystem.start();
+    onboardingFSM.startFromEntryGesture();
+    hubPlayerState.enterMusicWorld(worldId);
     setInitialObservatoryTab('none');
     setHasEnteredWorld(true);
     setActiveSection('labyrinth');
@@ -318,11 +334,34 @@ export default function App() {
               </section>
 
               <aside
-                className="relative mx-auto w-full max-w-[400px] rounded-lg border border-white/12 bg-[#060913]/92 p-5"
-                aria-label="Neuromicon four sectors"
+                className="relative mx-auto w-full max-w-[420px] rounded-lg border border-white/12 bg-[#060913]/92 p-5"
+                aria-label="Neuromicon universe portals"
               >
-                <div className="flex items-center justify-between font-mono text-[10px] tracking-[0.18em] text-[#9fb1c8]">
-                  <span>{isRu ? '4 СЕКТОРА · 25 ЗАЛОВ' : '4 SECTORS · 25 NODES'}</span>
+                <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setEntryAsideTab('worlds')}
+                      className={`px-2.5 py-1 rounded border transition-colors ${
+                        entryAsideTab === 'worlds'
+                          ? 'bg-[#00d0ff] text-[#03070e] border-[#00d0ff] font-bold'
+                          : 'border-white/15 text-[#9fb1c8] hover:text-white'
+                      }`}
+                    >
+                      {isRu ? 'Миры · 6' : 'Worlds · 6'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEntryAsideTab('sectors')}
+                      className={`px-2.5 py-1 rounded border transition-colors ${
+                        entryAsideTab === 'sectors'
+                          ? 'bg-[#e5c158] text-[#070a12] border-[#e5c158] font-bold'
+                          : 'border-white/15 text-[#9fb1c8] hover:text-white'
+                      }`}
+                    >
+                      {isRu ? 'Neuromicon 25' : 'Neuromicon 25'}
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => void handleEnterWorld(false, 'archive')}
@@ -332,29 +371,66 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="mt-3.5 space-y-2 border-t border-white/10 pt-3.5">
-                  {NEUROMICON_SECTORS.map((sec) => (
-                    <button
-                      key={sec.id}
-                      type="button"
-                      onClick={() => handleEnterSectorFromLanding(sec)}
-                      className="w-full flex items-center justify-between gap-3 rounded border border-white/10 bg-[#04070e] px-3.5 py-2.5 text-left hover:border-white/30 transition-colors"
-                    >
-                      <div>
-                        <div
-                          className="font-mono text-[10px] font-bold tracking-[0.14em]"
-                          style={{ color: sec.accentHex }}
+                {entryAsideTab === 'worlds' ? (
+                  <div className="mt-3.5 space-y-2 border-t border-white/10 pt-3.5">
+                    {STANDALONE_MUSIC_WORLDS.map((w) => (
+                      <div
+                        key={w.id}
+                        className="w-full flex items-center justify-between gap-2 rounded border border-white/10 bg-[#04070e] px-3 py-2 hover:border-white/30 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleEnterMusicWorldFromLanding(w.id)}
+                          className="min-w-0 flex-1 text-left"
                         >
-                          {`${sec.code} · ${sec.rangeLabel}`}
-                        </div>
-                        <div className="text-sm text-[#edf2f8] mt-0.5">
-                          {sec.name}
-                        </div>
+                          <div className="flex items-center gap-1.5 text-sm text-[#edf2f8] truncate">
+                            <span style={{ color: w.palette[0] }}>
+                              {w.symbol}
+                            </span>
+                            <span className="truncate">
+                              {isRu ? w.titleRu : w.title}
+                            </span>
+                          </div>
+                          <div className="font-mono text-[9px] text-[#8fa1b8] truncate">
+                            {isRu ? w.subtitleRu : w.subtitle}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEntryWorldVideoId(w.id)}
+                          className="shrink-0 px-2 py-1 rounded border border-[#00d0ff]/40 font-mono text-[9px] text-[#00d0ff] hover:bg-[#00d0ff] hover:text-[#03070e] transition-colors"
+                          title={isRu ? 'Смотреть видео в плеере' : 'Play In-Game Video'}
+                        >
+                          ▶
+                        </button>
                       </div>
-                      <span className="font-mono text-xs text-[#8fa1b8]">↗</span>
-                    </button>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-3.5 space-y-2 border-t border-white/10 pt-3.5">
+                    {NEUROMICON_SECTORS.map((sec) => (
+                      <button
+                        key={sec.id}
+                        type="button"
+                        onClick={() => handleEnterSectorFromLanding(sec)}
+                        className="w-full flex items-center justify-between gap-3 rounded border border-white/10 bg-[#04070e] px-3.5 py-2.5 text-left hover:border-white/30 transition-colors"
+                      >
+                        <div>
+                          <div
+                            className="font-mono text-[10px] font-bold tracking-[0.14em]"
+                            style={{ color: sec.accentHex }}
+                          >
+                            {`${sec.code} · ${sec.rangeLabel}`}
+                          </div>
+                          <div className="text-sm text-[#edf2f8] mt-0.5">
+                            {sec.name}
+                          </div>
+                        </div>
+                        <span className="font-mono text-xs text-[#8fa1b8]">↗</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </aside>
             </div>
 
@@ -383,19 +459,37 @@ export default function App() {
         </div>
       )}
 
-      {!hasEnteredWorld && entryTheatreIndex !== null && (
-        <QuestTheatreModal
-          videoIndex={entryTheatreIndex}
-          initialMediaMode="youtube"
-          hubState={hubState}
-          onSelectVideoIndex={(idx) => setEntryTheatreIndex(idx)}
-          onClose={() => setEntryTheatreIndex(null)}
-          onEnterRoom={(roomId) => {
-            setEntryTheatreIndex(null);
-            handleEnterRoom(roomId);
-          }}
-        />
-      )}
+      {!hasEnteredWorld &&
+        (entryTheatreIndex !== null || entryWorldVideoId !== null) && (
+          <QuestTheatreModal
+            videoIndex={entryTheatreIndex}
+            standaloneWorldId={entryWorldVideoId}
+            initialMediaMode="youtube"
+            hubState={hubState}
+            onSelectVideoIndex={(idx) => {
+              setEntryWorldVideoId(null);
+              setEntryTheatreIndex(idx);
+            }}
+            onSelectStandaloneWorld={(worldId) => {
+              setEntryTheatreIndex(null);
+              setEntryWorldVideoId(worldId);
+            }}
+            onClose={() => {
+              setEntryTheatreIndex(null);
+              setEntryWorldVideoId(null);
+            }}
+            onEnterRoom={(roomId) => {
+              setEntryTheatreIndex(null);
+              setEntryWorldVideoId(null);
+              handleEnterRoom(roomId);
+            }}
+            onEnterMusicWorld={(worldId) => {
+              setEntryTheatreIndex(null);
+              setEntryWorldVideoId(null);
+              handleEnterMusicWorldFromLanding(worldId);
+            }}
+          />
+        )}
 
       {activeSection !== 'labyrinth' && (
         <header className="h-[54px] flex items-center justify-between px-6 border-b border-white/10 bg-[#050811] shrink-0">

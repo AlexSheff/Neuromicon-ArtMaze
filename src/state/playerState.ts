@@ -32,7 +32,7 @@ function resolveRoomSectorMeta(
   return null;
 }
 
-export type HubLocation = 'threshold' | 'corridor' | 'gallery' | 'room' | 'void';
+export type HubLocation = 'threshold' | 'corridor' | 'gallery' | 'room' | 'music-world' | 'void';
 
 export interface RadioMessage {
   author: string;
@@ -76,7 +76,9 @@ export interface HubPlayerState {
   branch: CorridorBranch;
   segmentIndex: 1 | 2 | 3;
   currentRoomId: string | null;
+  currentMusicWorldId?: string | null;
   visitedRooms: string[];
+  visitedMusicWorlds: string[];
   completedRooms: string[];
   identityChoices: Record<string, 'accept' | 'reject'>;
   comfortMode: ComfortMode;
@@ -135,7 +137,9 @@ function createDefaultState(): HubPlayerState {
     branch: 'ascend',
     segmentIndex: 1,
     currentRoomId: null,
+    currentMusicWorldId: null,
     visitedRooms: [],
+    visitedMusicWorlds: [],
     completedRooms: [],
     identityChoices: {},
     comfortMode: 'teleport',
@@ -288,6 +292,10 @@ function syncDerivedFields(state: HubPlayerState): HubPlayerState {
     inspectedObjects: Array.isArray(state.inspectedObjects)
       ? state.inspectedObjects
       : [],
+    visitedMusicWorlds: Array.isArray(state.visitedMusicWorlds)
+      ? state.visitedMusicWorlds
+      : [],
+    currentMusicWorldId: state.currentMusicWorldId ?? null,
   };
 }
 
@@ -325,6 +333,7 @@ class HubPlayerStateStore {
 
       state.location = 'threshold';
       state.currentRoomId = null;
+      state.currentMusicWorldId = null;
       if (state.onboarding.completedSteps.includes('COMMITTED')) {
         state.onboarding.currentStep = 'COMMITTED';
       }
@@ -375,6 +384,8 @@ class HubPlayerStateStore {
       inspectedArtworks: [...(this.state.inspectedArtworks ?? [])],
       heardTracks: [...(this.state.heardTracks ?? [])],
       inspectedObjects: [...(this.state.inspectedObjects ?? [])],
+      visitedMusicWorlds: [...(this.state.visitedMusicWorlds ?? [])],
+      currentMusicWorldId: this.state.currentMusicWorldId ?? null,
       nodeReflections: { ...(this.state.nodeReflections ?? {}) },
     };
   }
@@ -474,6 +485,7 @@ class HubPlayerStateStore {
   public returnToThreshold(): void {
     this.state.location = 'threshold';
     this.state.currentRoomId = null;
+    this.state.currentMusicWorldId = null;
     this.notifyAndDebounceSave();
   }
 
@@ -481,6 +493,30 @@ class HubPlayerStateStore {
     const prevStep = this.state.onboarding.currentStep;
     this.state.location = 'gallery';
     this.state.currentRoomId = null;
+    this.state.currentMusicWorldId = null;
+    if (!this.state.onboarding.completedSteps.includes('COMMITTED')) {
+      this.state.onboarding.completedSteps.push('COMMITTED');
+    }
+    this.state.onboarding.currentStep = 'COMMITTED';
+    this.notifyAndDebounceSave();
+    if (prevStep !== 'COMMITTED') {
+      eventBus.emit('onboarding:step', { from: prevStep, to: 'COMMITTED' });
+    }
+  }
+
+  public enterMusicWorld(worldId: string): void {
+    const cleanId = (worldId || '').trim();
+    if (!cleanId) return;
+    const prevStep = this.state.onboarding.currentStep;
+    this.state.location = 'music-world';
+    this.state.currentRoomId = null;
+    this.state.currentMusicWorldId = cleanId;
+    if (!Array.isArray(this.state.visitedMusicWorlds)) {
+      this.state.visitedMusicWorlds = [];
+    }
+    if (!this.state.visitedMusicWorlds.includes(cleanId)) {
+      this.state.visitedMusicWorlds.push(cleanId);
+    }
     if (!this.state.onboarding.completedSteps.includes('COMMITTED')) {
       this.state.onboarding.completedSteps.push('COMMITTED');
     }
@@ -540,6 +576,7 @@ class HubPlayerStateStore {
     this.state.segment = { branch, index: segment };
     this.state.location = 'corridor';
     this.state.currentRoomId = null;
+    this.state.currentMusicWorldId = null;
     if (!this.state.onboarding.completedSteps.includes('COMMITTED')) {
       this.state.onboarding.completedSteps.push('COMMITTED');
     }
@@ -575,6 +612,7 @@ class HubPlayerStateStore {
     this.state.segment = { branch: nextBranch, index: nextSegment };
     this.state.location = 'room';
     this.state.currentRoomId = roomId;
+    this.state.currentMusicWorldId = null;
 
     const prev = this.state.visited[roomId];
     this.state.visited[roomId] = {
@@ -589,6 +627,7 @@ class HubPlayerStateStore {
   public enterVoidFallback(roomId: string): void {
     this.state.location = 'void';
     this.state.currentRoomId = roomId;
+    this.state.currentMusicWorldId = null;
     playerStateStore.enterVoid('starfield');
     this.unlockDiscovery('codex.entry.void_fallback');
     this.notifyAndDebounceSave();
@@ -597,6 +636,7 @@ class HubPlayerStateStore {
   public returnToCorridor(): void {
     this.state.location = 'corridor';
     this.state.currentRoomId = null;
+    this.state.currentMusicWorldId = null;
     this.notifyAndDebounceSave();
   }
 

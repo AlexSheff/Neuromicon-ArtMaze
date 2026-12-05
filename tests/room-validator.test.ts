@@ -16,6 +16,7 @@ import {
   roomStreamer,
 } from '../src/world/roomStreamer';
 import { deriveProceduralRoomConfig } from '../src/world/proceduralRoomGenerator';
+import { assertUniqueYoutubeVideoIds } from '../src/data/neuromiconCatalog';
 import { RoomContext } from '../src/room-sdk';
 import room0000 from '../main-maze/room.json';
 import room0001 from '../rooms/ArtMaze-Room-0001/room.json';
@@ -38,6 +39,7 @@ export function runRepositoryValidationSuite(): {
   migrationPassed: boolean;
   unknownRoomSafePassed: boolean;
   procedural1149UniquenessPassed: boolean;
+  youtubeIdsUniquePassed: boolean;
 } {
   const manifests = [
     room0000,
@@ -140,6 +142,10 @@ export function runRepositoryValidationSuite(): {
     configKeys.add(key);
   }
 
+  // 6. Validate zero duplicate YouTube video IDs across 00..25 + Archive + Standalone Worlds
+  const ytReport = assertUniqueYoutubeVideoIds();
+  const youtubeIdsUniquePassed = ytReport.unique && ytReport.totalIds >= 32;
+
   return {
     passed:
       results.every((r) => r.valid) &&
@@ -147,13 +153,15 @@ export function runRepositoryValidationSuite(): {
       mixerCurvePassed &&
       unknownRoomSafePassed &&
       migrationPassed &&
-      procedural1149UniquenessPassed,
+      procedural1149UniquenessPassed &&
+      youtubeIdsUniquePassed,
     results,
     nebulaReport,
     mixerCurvePassed,
     migrationPassed,
     unknownRoomSafePassed,
     procedural1149UniquenessPassed,
+    youtubeIdsUniquePassed,
   };
 }
 

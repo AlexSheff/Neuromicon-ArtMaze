@@ -114,6 +114,203 @@ export function getYoutubeEmbedUrl(index: number, autoplay = false, overrideId?:
   return `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&color=white${auto}`;
 }
 
+export type StandaloneWorldArchetype =
+  | 'suspended_bridge'
+  | 'solar_forge'
+  | 'harmonic_obelisk'
+  | 'tidal_ribbon'
+  | 'lucid_prism'
+  | 'spiral_mandala';
+
+export interface StandaloneMusicWorldConfig {
+  id: string;
+  symbol: string;
+  title: string;
+  titleRu: string;
+  subtitle: string;
+  subtitleRu: string;
+  description: string;
+  descriptionRu: string;
+  youtubeId: string;
+  youtubeWatchUrl: string;
+  nebulaId: string;
+  palette: [string, string, string];
+  archetype: StandaloneWorldArchetype;
+  audioFallbackUrl: string;
+  baseHz: number;
+  portalPos: [number, number];
+  portalRotY: number;
+}
+
+/**
+ * Standalone 3D musical worlds built around unique, verified @Neuromicon YouTube videos.
+ * Every youtubeId here is verified against https://www.youtube.com/oembed and NEVER duplicates nodes 00..25.
+ */
+export const STANDALONE_MUSIC_WORLDS: StandaloneMusicWorldConfig[] = [
+  {
+    id: 'space-between',
+    symbol: '⊹',
+    title: 'The Space Between',
+    titleRu: 'Пространство между',
+    subtitle: 'Suspended Threshold Architecture',
+    subtitleRu: 'Архитектура парящего интервала',
+    description:
+      'A twin-span crystalline bridge suspended across deep blue stellar clouds, exploring stillness between thoughts.',
+    descriptionRu:
+      'Двойной кристаллический мост над синей туманностью Меропы — пространство тишины между мыслями.',
+    youtubeId: 'VRVtqHlqWZk',
+    youtubeWatchUrl: 'https://www.youtube.com/watch?v=VRVtqHlqWZk',
+    nebulaId: 'NEB_0016',
+    palette: ['#7ab8f5', '#00d0ff', '#dceeff'],
+    archetype: 'suspended_bridge',
+    audioFallbackUrl: 'assets/audio/04_Connection.mp3',
+    baseHz: 112,
+    portalPos: [-11.2, 8.8],
+    portalRotY: Math.PI * 0.72,
+  },
+  {
+    id: 'souls-fire',
+    symbol: '🜂',
+    title: 'Souls Fire',
+    titleRu: 'Огонь души',
+    subtitle: 'Solar Ember Sanctuary',
+    subtitleRu: 'Святилище солнечного пламени',
+    description:
+      'A warm bronze amphitheater ignited by rising plasma columns and orbital fire halos beneath the Tarantula starburst.',
+    descriptionRu:
+      'Бронзовый амфитеатр с восходящими столбами света и солнечными кольцами под туманностью Тарантул.',
+    youtubeId: 'uzIKIKkLoKQ',
+    youtubeWatchUrl: 'https://www.youtube.com/watch?v=uzIKIKkLoKQ',
+    nebulaId: 'NEB_0005',
+    palette: ['#ff8848', '#f4e2c6', '#c87f46'],
+    archetype: 'solar_forge',
+    audioFallbackUrl: 'assets/audio/01_Purpose.mp3',
+    baseHz: 118,
+    portalPos: [-7.8, 12.2],
+    portalRotY: Math.PI * 0.84,
+  },
+  {
+    id: 'spirit-call',
+    symbol: '△',
+    title: 'Spirit Call',
+    titleRu: 'Зов духа',
+    subtitle: 'Triadic Resonance Obelisks',
+    subtitleRu: 'Триада резонансных обелисков',
+    description:
+      'Three monolithic basalt tuning towers aligned beneath the Ring Nebula, pulsing in acoustic cadence.',
+    descriptionRu:
+      'Три базальтовых обелиска настройки под Кольцевой туманностью, вибрирующие в живом ритме.',
+    youtubeId: 'KqZ25RWhcv0',
+    youtubeWatchUrl: 'https://www.youtube.com/watch?v=KqZ25RWhcv0',
+    nebulaId: 'NEB_0010',
+    palette: ['#e6a444', '#32889c', '#f5e4a8'],
+    archetype: 'harmonic_obelisk',
+    audioFallbackUrl: 'assets/audio/10_Transcendence.mp3',
+    baseHz: 126,
+    portalPos: [-3.8, 13.8],
+    portalRotY: Math.PI * 0.94,
+  },
+  {
+    id: 'ocean-of-motion',
+    symbol: '≈',
+    title: 'The Ocean of Motion',
+    titleRu: 'Океан движения',
+    subtitle: 'Celestial Wave Ribbons',
+    subtitleRu: 'Небесные волновые своды',
+    description:
+      'Undulating kinetic wave ribs and liquid sapphire light circles suspended beneath the Bubble Nebula.',
+    descriptionRu:
+      'Волнообразные кинетические арки и сапфировые кольца света под туманностью Пузырь.',
+    youtubeId: 'APfkRBFnO2U',
+    youtubeWatchUrl: 'https://www.youtube.com/watch?v=APfkRBFnO2U',
+    nebulaId: 'NEB_0014',
+    palette: ['#68c8e8', '#2e82c8', '#d4986a'],
+    archetype: 'tidal_ribbon',
+    audioFallbackUrl: 'assets/audio/09_Growth.mp3',
+    baseHz: 132,
+    portalPos: [3.8, 13.8],
+    portalRotY: -Math.PI * 0.94,
+  },
+  {
+    id: 'dreams-designer',
+    symbol: '❖',
+    title: 'Dreams Designer',
+    titleRu: 'Дизайнер снов',
+    subtitle: 'Lucid Geometric Conservatory',
+    subtitleRu: 'Кристальный павильон сновидений',
+    description:
+      'Inverted violet diamond frames rotating around a lucid architectural prism under the Butterfly Nebula.',
+    descriptionRu:
+      'Перевёрнутые фиолетовые призмы сновидений, вращающиеся вокруг кристального ядра.',
+    youtubeId: 'AUuXBke6A0s',
+    youtubeWatchUrl: 'https://www.youtube.com/watch?v=AUuXBke6A0s',
+    nebulaId: 'NEB_0018',
+    palette: ['#b478d8', '#5874c8', '#e89878'],
+    archetype: 'lucid_prism',
+    audioFallbackUrl: 'assets/audio/17_Creativity.mp3',
+    baseHz: 140,
+    portalPos: [7.8, 12.2],
+    portalRotY: -Math.PI * 0.84,
+  },
+  {
+    id: 'in-trance',
+    symbol: '◎',
+    title: 'In Trance',
+    titleRu: 'В трансе',
+    subtitle: 'Concentric Mandala Observatory',
+    subtitleRu: 'Обсерватория концентрической мандалы',
+    description:
+      'Hypnotic concentric brass-and-emerald rings unfolding around a deep meditative sanctuary.',
+    descriptionRu:
+      'Гипнотические концентрические кольца и световая мандала под туманностью Кошачий Глаз.',
+    youtubeId: 'hIgea_oVt9w',
+    youtubeWatchUrl: 'https://www.youtube.com/watch?v=hIgea_oVt9w',
+    nebulaId: 'NEB_0013',
+    palette: ['#27e08a', '#00d0ff', '#88b4e8'],
+    archetype: 'spiral_mandala',
+    audioFallbackUrl: 'assets/audio/24_Unity.mp3',
+    baseHz: 148,
+    portalPos: [11.2, 8.8],
+    portalRotY: -Math.PI * 0.72,
+  },
+];
+
+export const STANDALONE_WORLD_BY_ID: Record<string, StandaloneMusicWorldConfig> =
+  Object.fromEntries(STANDALONE_MUSIC_WORLDS.map((w) => [w.id, w]));
+
+export function getStandaloneWorldEmbedUrl(
+  world: StandaloneMusicWorldConfig,
+  autoplay = true
+): string {
+  const auto = autoplay ? '&autoplay=1' : '';
+  return `https://www.youtube-nocookie.com/embed/${world.youtubeId}?rel=0&modestbranding=1&color=white${auto}`;
+}
+
+export function assertUniqueYoutubeVideoIds(): {
+  unique: boolean;
+  totalIds: number;
+  duplicates: string[];
+} {
+  const seen = new Set<string>();
+  const duplicates: string[] = [];
+  const allIds = [
+    YOUTUBE_INTRO_ARCHIVE_ID,
+    ...Object.values(YOUTUBE_VIDEOS),
+    ...STANDALONE_MUSIC_WORLDS.map((w) => w.youtubeId),
+  ];
+  for (const id of allIds) {
+    if (seen.has(id)) {
+      duplicates.push(id);
+    }
+    seen.add(id);
+  }
+  return {
+    unique: duplicates.length === 0,
+    totalIds: allIds.length,
+    duplicates,
+  };
+}
+
 export interface NeuromiconSectorMeta {
   id: 'A' | 'B' | 'C' | 'D';
   code: string;

@@ -2,11 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { getBundledEssayText } from '../data/bundledEssays';
 import {
   APPLE_MUSIC_ALBUM,
+  getStandaloneWorldEmbedUrl,
   getYoutubeEmbedUrl,
   getYoutubeWatchUrl,
   NEUROMICON_ALL_VIDEOS,
   NEUROMICON_LINKS,
   NEUROMICON_SECTORS,
+  STANDALONE_MUSIC_WORLDS,
+  STANDALONE_WORLD_BY_ID,
   YOUTUBE_INTRO_ARCHIVE_ID,
   YOUTUBE_INTRO_HERO_ID,
 } from '../data/neuromiconCatalog';
@@ -18,24 +21,30 @@ export type TheatreMediaMode = 'artwork-audio' | 'youtube';
 
 interface QuestTheatreModalProps {
   videoIndex: number | null;
+  standaloneWorldId?: string | null;
   initialMediaMode?: TheatreMediaMode;
   hubState: HubPlayerState;
   engineIsPaused?: boolean;
   onSelectVideoIndex: (index: number) => void;
+  onSelectStandaloneWorld?: (worldId: string) => void;
   onClose: () => void;
   onEnterRoom?: (roomId: string) => void;
+  onEnterMusicWorld?: (worldId: string) => void;
 }
 
 type TheatreTab = 'quest' | 'essay' | 'sound';
 
 export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
   videoIndex,
+  standaloneWorldId = null,
   initialMediaMode = 'artwork-audio',
   hubState,
   engineIsPaused = false,
   onSelectVideoIndex,
+  onSelectStandaloneWorld,
   onClose,
   onEnterRoom,
+  onEnterMusicWorld,
 }) => {
   const [activeTab, setActiveTab] = useState<TheatreTab>('quest');
   const [mediaMode, setMediaMode] = useState<TheatreMediaMode>(initialMediaMode);
@@ -47,22 +56,46 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
   const loc: Locale = hubState.locale ?? 'en';
   const isRu = loc === 'ru';
 
+  const standaloneWorld = standaloneWorldId
+    ? STANDALONE_WORLD_BY_ID[standaloneWorldId] ?? STANDALONE_MUSIC_WORLDS[0]
+    : null;
+
   const node =
-    videoIndex !== null
+    !standaloneWorld && videoIndex !== null
       ? NEUROMICON_ALL_VIDEOS.find((n) => n.index === videoIndex) ??
         NEUROMICON_ALL_VIDEOS[0]
       : null;
 
-  const isOpen = node !== null;
+  const isOpen = standaloneWorld !== null || node !== null;
 
   useEffect(() => {
     if (isOpen) {
       setMediaMode(initialMediaMode);
     }
-  }, [isOpen, initialMediaMode, videoIndex]);
+  }, [isOpen, initialMediaMode, videoIndex, standaloneWorldId]);
 
-  // Record artwork inspection + sync room soundtrack when in artwork-audio mode
+  // Sync in-world audio when in artwork-audio mode (paused cleanly when watching YouTube)
   useEffect(() => {
+    if (!isOpen) return;
+    if (standaloneWorld) {
+      if (mediaMode === 'artwork-audio' && !engineIsPaused) {
+        spatialAudioSystem.resumeGameAudio();
+        if (
+          spatialAudioSystem.getCurrentMp3Url() !==
+          standaloneWorld.audioFallbackUrl
+        ) {
+          spatialAudioSystem.start();
+          spatialAudioSystem.playRoomSoundtrack(
+            standaloneWorld.audioFallbackUrl,
+            standaloneWorld.baseHz,
+            `${standaloneWorld.symbol} ${standaloneWorld.title}`
+          );
+        }
+        hubPlayerState.recordTrackHeard(`WORLD_${standaloneWorld.id}`);
+      }
+      return;
+    }
+
     if (!node) return;
     if (node.index > 0) {
       hubPlayerState.recordArtworkViewed(node.roomId);
@@ -79,7 +112,14 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
       }
       hubPlayerState.recordTrackHeard(node.index === 0 ? 'INTRO' : node.roomId);
     }
-  }, [node?.index, node?.roomId, mediaMode, engineIsPaused]);
+  }, [
+    isOpen,
+    standaloneWorld?.id,
+    node?.index,
+    node?.roomId,
+    mediaMode,
+    engineIsPaused,
+  ]);
 
   // Pause in-world Three.js audio while watching YouTube iframe so audio never clashes
   useEffect(() => {
@@ -120,19 +160,264 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
         e.preventDefault();
         e.stopPropagation();
         onClose();
-      } else if (e.key === 'ArrowRight' && node) {
-        const nextIdx = (node.index + 1) % NEUROMICON_ALL_VIDEOS.length;
-        onSelectVideoIndex(nextIdx);
-      } else if (e.key === 'ArrowLeft' && node) {
-        const prevIdx =
-          (node.index - 1 + NEUROMICON_ALL_VIDEOS.length) %
-          NEUROMICON_ALL_VIDEOS.length;
-        onSelectVideoIndex(prevIdx);
+      } else if (e.key === 'ArrowRight') {
+        if (standaloneWorld && onSelectStandaloneWorld) {
+          const curIdx = STANDALONE_MUSIC_WORLDS.findIndex(
+            (w) => w.id === standaloneWorld.id
+          );
+          const nextW =
+            STANDALONE_MUSIC_WORLDS[
+              (curIdx + 1) % STANDALONE_MUSIC_WORLDS.length
+            ];
+          onSelectStandaloneWorld(nextW.id);
+        } else if (node) {
+          const nextIdx = (node.index + 1) % NEUROMICON_ALL_VIDEOS.length;
+          onSelectVideoIndex(nextIdx);
+        }
+      } else if (e.key === 'ArrowLeft') {
+        if (standaloneWorld && onSelectStandaloneWorld) {
+          const curIdx = STANDALONE_MUSIC_WORLDS.findIndex(
+            (w) => w.id === standaloneWorld.id
+          );
+          const prevW =
+            STANDALONE_MUSIC_WORLDS[
+              (curIdx - 1 + STANDALONE_MUSIC_WORLDS.length) %
+                STANDALONE_MUSIC_WORLDS.length
+            ];
+          onSelectStandaloneWorld(prevW.id);
+        } else if (node) {
+          const prevIdx =
+            (node.index - 1 + NEUROMICON_ALL_VIDEOS.length) %
+            NEUROMICON_ALL_VIDEOS.length;
+          onSelectVideoIndex(prevIdx);
+        }
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [isOpen, node, onClose, onSelectVideoIndex]);
+  }, [
+    isOpen,
+    node,
+    standaloneWorld,
+    onClose,
+    onSelectVideoIndex,
+    onSelectStandaloneWorld,
+  ]);
+
+  const stopProp = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
+  // =========================================================================
+  // STANDALONE MUSICAL WORLD IN-GAME VIDEO STAGE
+  // =========================================================================
+  if (standaloneWorld) {
+    const curWIdx = STANDALONE_MUSIC_WORLDS.findIndex(
+      (w) => w.id === standaloneWorld.id
+    );
+    const prevW =
+      STANDALONE_MUSIC_WORLDS[
+        (curWIdx - 1 + STANDALONE_MUSIC_WORLDS.length) %
+          STANDALONE_MUSIC_WORLDS.length
+      ];
+    const nextW =
+      STANDALONE_MUSIC_WORLDS[
+        (curWIdx + 1) % STANDALONE_MUSIC_WORLDS.length
+      ];
+    const accentHex = standaloneWorld.palette[0];
+    const embedUrl = getStandaloneWorldEmbedUrl(standaloneWorld, true);
+
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Musical World: ${standaloneWorld.title}`}
+        onPointerDown={stopProp}
+        onPointerUp={stopProp}
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-[#02040a]/96 p-3 sm:p-6 overflow-y-auto"
+      >
+        <div
+          onClick={stopProp}
+          className="w-full max-w-[1160px] rounded-lg border border-white/15 bg-[#070b14] text-[#eef2f7] shadow-[0_32px_100px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col"
+        >
+          {/* Top Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/10 bg-[#04070e]">
+            <div className="flex items-center gap-2 font-mono text-[10px]">
+              <button
+                type="button"
+                onClick={() => setMediaMode('youtube')}
+                className={`px-3 py-1.5 rounded border transition-colors ${
+                  mediaMode === 'youtube'
+                    ? 'bg-[#00d0ff] text-[#04070e] border-[#00d0ff] font-bold'
+                    : 'bg-white/[0.04] text-[#b8c4d6] border-white/15 hover:text-white'
+                }`}
+              >
+                {t('focus.youtube_film', loc)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMediaMode('artwork-audio')}
+                className={`px-3 py-1.5 rounded border transition-colors ${
+                  mediaMode === 'artwork-audio'
+                    ? 'bg-[#e5c158] text-[#07090e] border-[#e5c158] font-bold'
+                    : 'bg-white/[0.04] text-[#b8c4d6] border-white/15 hover:text-white'
+                }`}
+              >
+                {isRu ? 'Атмосфера мира' : 'World Ambient'}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 font-mono text-[10px]">
+              {onSelectStandaloneWorld && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onSelectStandaloneWorld(prevW.id)}
+                    className="px-2.5 py-1.5 rounded border border-white/15 bg-white/[0.03] text-[#d2dce8] hover:border-[#00d0ff]"
+                  >
+                    {`← ${prevW.symbol}`}
+                  </button>
+                  <span className="px-1 text-[#8fa1b8]">
+                    {`${curWIdx + 1} / ${STANDALONE_MUSIC_WORLDS.length}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onSelectStandaloneWorld(nextW.id)}
+                    className="px-2.5 py-1.5 rounded border border-white/15 bg-white/[0.03] text-[#d2dce8] hover:border-[#00d0ff]"
+                  >
+                    {`${nextW.symbol} →`}
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-1.5 rounded border border-white/20 bg-white/[0.04] text-[#dce5f0] hover:border-[#00d0ff] hover:text-white"
+              >
+                {`← ${t('nav.back_world', loc)}`}
+              </button>
+            </div>
+          </div>
+
+          {/* Main Video Stage + World Details */}
+          <div className="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr]">
+            <div className="bg-black border-b lg:border-b-0 lg:border-r border-white/10">
+              {mediaMode === 'youtube' ? (
+                <div className="relative w-full aspect-video bg-black">
+                  <iframe
+                    key={standaloneWorld.youtubeId}
+                    src={embedUrl}
+                    title={`Neuromicon — ${standaloneWorld.title}`}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    className="absolute inset-0 w-full h-full border-0"
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center p-8 min-h-[340px] bg-[#04060d] text-center space-y-4">
+                  <div
+                    className="w-20 h-20 rounded-full border-2 flex items-center justify-center text-3xl"
+                    style={{
+                      borderColor: accentHex,
+                      color: accentHex,
+                      boxShadow: `0 0 36px ${accentHex}44`,
+                    }}
+                  >
+                    {standaloneWorld.symbol}
+                  </div>
+                  <div className="font-mono text-xs text-[#cfd9e6]">
+                    {isRu ? standaloneWorld.subtitleRu : standaloneWorld.subtitle}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMediaMode('youtube')}
+                    className="px-4 py-2 rounded bg-[#00d0ff] text-[#040812] font-mono text-xs font-bold hover:bg-[#5ce0ff]"
+                  >
+                    {`▶ ${t('nav.watch_in_game', loc)}`}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="p-5 sm:p-6 flex flex-col justify-between gap-5">
+              <div className="space-y-3">
+                <div
+                  className="font-mono text-[10px] font-bold tracking-[0.22em]"
+                  style={{ color: accentHex }}
+                >
+                  {isRu
+                    ? `МУЗЫКАЛЬНЫЙ МИР · @NEUROMICON`
+                    : `MUSICAL WORLD · @NEUROMICON`}
+                </div>
+                <h2 className="font-display text-2xl font-semibold text-white">
+                  {`${standaloneWorld.symbol} ${
+                    isRu ? standaloneWorld.titleRu : standaloneWorld.title
+                  }`}
+                </h2>
+                <div className="font-mono text-xs text-[#9adfff]">
+                  {isRu ? standaloneWorld.subtitleRu : standaloneWorld.subtitle}
+                </div>
+                <p className="text-sm text-[#ced8e8] leading-relaxed">
+                  {isRu
+                    ? standaloneWorld.descriptionRu
+                    : standaloneWorld.description}
+                </p>
+              </div>
+
+              <div className="space-y-3 pt-4 border-t border-white/10">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                  {onEnterMusicWorld && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onEnterMusicWorld(standaloneWorld.id);
+                      }}
+                      className="px-4 py-2 rounded bg-[#e5c158] text-[#070a12] font-bold hover:bg-[#f2d681]"
+                    >
+                      {isRu ? 'Войти в 3D мир ↗' : 'Enter 3D World ↗'}
+                    </button>
+                  )}
+                  <a
+                    href={standaloneWorld.youtubeWatchUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded border border-white/20 bg-white/[0.04] text-[#dce5f0] hover:border-[#00d0ff]"
+                  >
+                    YouTube ↗
+                  </a>
+                </div>
+
+                {/* Quick Switcher across all 6 Standalone Musical Worlds */}
+                {onSelectStandaloneWorld && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1">
+                    {STANDALONE_MUSIC_WORLDS.map((w) => {
+                      const active = w.id === standaloneWorld.id;
+                      return (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => onSelectStandaloneWorld(w.id)}
+                          className={`px-2 py-1.5 rounded border font-mono text-[10px] text-left truncate transition-colors ${
+                            active
+                              ? 'bg-[#00d0ff] text-[#03060c] border-[#00d0ff] font-bold'
+                              : 'bg-white/[0.03] text-[#b4c0d2] border-white/10 hover:border-white/30 hover:text-white'
+                          }`}
+                        >
+                          {`${w.symbol} ${isRu ? w.titleRu : w.title}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!node) return null;
 
@@ -167,10 +452,6 @@ export const QuestTheatreModal: React.FC<QuestTheatreModalProps> = ({
     (node.index - 1 + NEUROMICON_ALL_VIDEOS.length) %
     NEUROMICON_ALL_VIDEOS.length;
   const nextIndex = (node.index + 1) % NEUROMICON_ALL_VIDEOS.length;
-
-  const stopProp = (e: React.SyntheticEvent) => {
-    e.stopPropagation();
-  };
 
   const handleSaveReflection = (e: React.FormEvent) => {
     e.preventDefault();

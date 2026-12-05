@@ -54,3 +54,24 @@
 | **30-Transition GPU Leak Suite (`tests/room-validator.test.ts`)** | `30 / 30` cycles: `0` geometry delta, `0` texture delta, `0` material leaks | 0 leaks | PASS |
 | **Local Asset & Console Integrity** | `0` console/page errors, `0` failed local `/assets/*` requests, `1149` unique procedural rooms verified | 0 errors | PASS |
 
+---
+
+## 5. Standalone Musical Worlds & Embedded Video Player Verification (`2026-12-05`)
+
+> Measured in headless Chromium (`1280×800` desktop & `390×844` mobile, SwiftShader WebGL2) via `gl.drawElements`/`gl.drawArrays`/`gl.drawElementsInstanced` instrumentation and `tests/room-validator.test.ts`. **Physical Meta Quest 2 hardware was not tested.**
+
+| Scene / Check | Before | After (Measured) | Budget (`AGENTS.md` / `TZ.md`) | Status |
+|---|---|---|---|---|
+| **Threshold Atrium (+ 6 Southern World Portals)** | `50` draws / frame · `25,202` tris | **`40–70`** draws / frame · **`6,952–26,422`** tris | ≤ 150 draws · ≤ 100,000 tris | PASS |
+| **3D Exhibition Gallery (Post-Integration Regression Check)** | `41–55` draws / frame | **`50–56`** draws / frame · **`7,644–26,138`** tris | ≤ 150 draws | PASS |
+| **`space-between` (*The Space Between*, `suspended_bridge`, `NEB_0016`)** | N/A (new) | **`18–35`** draws / frame · **`14,046–14,250`** tris · embed `VRVtqHlqWZk` | ≤ 150 draws · ≤ 2 lights | PASS |
+| **`souls-fire` (*Souls Fire*, `solar_forge`, `NEB_0005`)** | N/A (new) | **`18–36`** draws / frame · **`7,118–14,646`** tris · embed `uzIKIKkLoKQ` | ≤ 150 draws · ≤ 2 lights | PASS |
+| **`spirit-call` (*Spirit Call*, `harmonic_obelisk`, `NEB_0010`)** | N/A (new) | **`18–36`** draws / frame · **`5,030–6,710`** tris · embed `KqZ25RWhcv0` | ≤ 150 draws · ≤ 2 lights | PASS |
+| **`ocean-of-motion` (*The Ocean of Motion*, `tidal_ribbon`, `NEB_0014`)** | N/A (new) | **`18–37`** draws / frame · **`5,030–16,978`** tris · embed `APfkRBFnO2U` | ≤ 150 draws · ≤ 2 lights | PASS |
+| **`dreams-designer` (*Dreams Designer*, `lucid_prism`, `NEB_0018`)** | N/A (new) | **`19–37`** draws / frame · **`5,094–16,774`** tris · embed `AUuXBke6A0s` | ≤ 150 draws · ≤ 2 lights | PASS |
+| **`in-trance` (*In Trance*, `spiral_mandala`, `NEB_0013`)** | N/A (new) | **`18–37`** draws / frame · **`6,110–7,718`** tris · embed `hIgea_oVt9w` | ≤ 150 draws · ≤ 2 lights | PASS |
+| **Mobile Touch (`390×844`, `ocean-of-motion`)** | Not recorded | Full-bleed `390×844` `<canvas>` · `64px` header · **`19–36`** draws / frame | Responsive · zero overlap | PASS |
+| **Catalog YouTube Uniqueness (`assertUniqueYoutubeVideoIds`)** | `27` IDs | **`33`** unique `@Neuromicon` IDs (`0` duplicates across Intro, 25 Rooms, 6 Standalone Worlds) | 0 duplicates | PASS |
+| **Runtime Error & Local Asset Integrity** | `0` errors | **`0`** console errors · **`0`** page errors · **`0`** failed `/assets/*` fetches | 0 errors | PASS |
+
+

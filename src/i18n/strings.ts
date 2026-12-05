@@ -231,6 +231,21 @@ export const I18N_STRINGS: Record<string, I18nEntry> = {
     ru: 'Действие',
     justification: 'Touch-screen interact button equivalent to click/VR trigger.',
   },
+  'nav.worlds': {
+    en: 'Musical Worlds',
+    ru: 'Музыкальные миры',
+    justification: 'Identifies the standalone musical worlds portal arc in the universe hub.',
+  },
+  'nav.watch_in_game': {
+    en: 'Play Video',
+    ru: 'Смотреть видео',
+    justification: 'Opens the in-game embedded video player for any world or track.',
+  },
+  'worlds.back_universe': {
+    en: 'Return to Universe Hub',
+    ru: 'Вернуться в центр',
+    justification: 'Returns player from a standalone musical world back to Threshold.',
+  },
 };
 
 export function t(key: string, locale: Locale = 'ru'): string {
